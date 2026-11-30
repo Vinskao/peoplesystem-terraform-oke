@@ -11,7 +11,6 @@ import urllib.request
 
 SA = pathlib.Path("/var/run/secrets/kubernetes.io/serviceaccount")
 DIGEST = re.compile(r"^(?:sha256:)?[a-f0-9]{64}$")
-WAITING = "image identity unavailable"
 
 
 def inventory(pods):
@@ -137,6 +136,8 @@ def main():
     if gaps:
         lines.append("覆蓋缺口（節錄）")
         lines.extend(gaps[:5])
+        for gap in gaps:
+            print(json.dumps({"coverage_gap": gap}, ensure_ascii=False), flush=True)
     lines.append("完整結果見 OKE pod-security-scan Job 日誌。")
     sent = notify("\n".join(lines)[:3900])
     print(f"telegram_sent={str(sent).lower()} coverage_gaps={len(gaps)} scanned={scanned}/{len(images)}",
