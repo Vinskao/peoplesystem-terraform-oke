@@ -1,0 +1,108 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pod-security-scan
+  namespace: default
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: pod-security-scan
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: pod-security-scan
+subjects:
+- kind: ServiceAccount
+  name: pod-security-scan
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: pod-security-scan
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pod-security-scan
+  namespace: default
+spec:
+  schedule: "0 4 1 * *"
+  timeZone: Asia/Taipei
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 21600
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 3300
+      template:
+        spec:
+          serviceAccountName: pod-security-scan
+          restartPolicy: Never
+          nodeSelector:
+            kubernetes.io/os: linux
+            kubernetes.io/arch: arm64
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+          - name: trivy
+            image: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+            command: ["/bin/sh", "-ec", "cp /usr/local/bin/trivy /tools/trivy"]
+            securityContext: &restricted
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests: {cpu: 25m, memory: 32Mi}
+              limits: {cpu: 200m, memory: 96Mi}
+            volumeMounts:
+            - {name: tools, mountPath: /tools}
+          containers:
+          - name: scan
+            image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+            command: ["python", "-B", "/scan/scan.py"]
+            securityContext: *restricted
+            env:
+            - {name: TRIVY_CACHE_DIR, value: /tmp/trivy}
+            - {name: DOCKER_CONFIG, value: /registry}
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef: {name: telegram-notify, key: TELEGRAM_BOT_TOKEN}
+            - name: TELEGRAM_CHAT_ID
+              valueFrom:
+                secretKeyRef: {name: telegram-notify, key: TELEGRAM_CHAT_ID}
+            resources:
+              requests: {cpu: 50m, memory: 160Mi}
+              limits: {cpu: 600m, memory: 1Gi, ephemeral-storage: 8Gi}
+            volumeMounts:
+            - {name: script, mountPath: /scan, readOnly: true}
+            - {name: tools, mountPath: /tools, readOnly: true}
+            - {name: registry, mountPath: /registry, readOnly: true}
+            - {name: scratch, mountPath: /tmp}
+          volumes:
+          - name: script
+            configMap:
+              name: pod-security-scan-script
+          - name: tools
+            emptyDir: {}
+          - name: scratch
+            emptyDir:
+              sizeLimit: 7Gi
+          - name: registry
+            secret:
+              secretName: dockerhub-credentials
+              items:
+              - {key: .dockerconfigjson, path: config.json}

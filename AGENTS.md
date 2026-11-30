@@ -291,3 +291,5 @@ kubectl -n default patch deploy jenkins --type merge -p '{
 - 函式的唯一來源是 `scripts/push-people.ps1` / `scripts/push-people.sh`；腳本更新後已開著的視窗要 `push-people-reload`（先確認印出的版本號是最新）。
 - 安裝、為什麼要 faststart 與 manifest、實作細節、疑難排解：見 [docs/PUSH_PEOPLE.md](docs/PUSH_PEOPLE.md)。
 - 操作流程也整理成 skill `push-people-oke`（`~/.codex/skills/`，Claude 端為 junction）。
+
+每月 Pod 映像弱點掃描與 Telegram 通知見 [OKE 每月 Pod 映像弱點掃描](docs/POD_SECURITY_SCAN.md)。
