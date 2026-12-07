@@ -58,7 +58,7 @@ spec:
               type: RuntimeDefault
           initContainers:
           - name: trivy
-            image: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+            image: docker.io/aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
             command: ["/bin/sh", "-ec", "cp /usr/local/bin/trivy /tools/trivy"]
             securityContext: &restricted
               allowPrivilegeEscalation: false
@@ -72,7 +72,7 @@ spec:
             - {name: tools, mountPath: /tools}
           containers:
           - name: scan
-            image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+            image: docker.io/library/python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
             command: ["python", "-B", "/scan/scan.py"]
             securityContext: *restricted
             env:

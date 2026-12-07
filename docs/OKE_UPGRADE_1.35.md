@@ -68,3 +68,4 @@ flowchart TD
 - 2026-12-07：ingress-nginx 1.13.1 → 1.15.1（chart 4.15.1）、cert-manager 1.18.2 → 1.19.6 → 1.20.5，皆用 `helm upgrade --reset-then-reuse-values`。ingress 必須加 `--set controller.service.loadBalancerIP=null`：舊 values 寫 140.245.53.95，實際是 140.245.52.231，不拿掉可能讓 LB 重建。**不要 `helm rollback` ingress-nginx 到舊 revision**（會帶回舊 IP）。四張憑證 Ready，舊設定存在管理主機 `~/upgrade-1207/`。
 - 2026-12-07：控制面 1.33.10 → 1.34.10 完成，端點全 200。1.34 在支援範圍內（主控台「不支援」警告消失）。1.35 與第二輪換節點待做。
 - 2026-12-07：控制面 1.34.10 → 1.35.2 完成（主控台要選完整修訂版號）。node pool 已設為 1.35.2（OL 8.10 build 1820）；兩台節點仍為 1.33.10，待 Jenkins 閒置、使用者同意後再換。升級做法整理在技能 `oke-upgrade`。
+- 2026-12-08：第二輪換節點完成，10.0.157.87 → 10.0.155.196、10.0.149.91 → 10.0.155.165，兩台 v1.35.2（OL 8.10 build 1820）。`10.0.155.196` 帶 `shared-pvc=true`，`10.0.155.165` 帶 `shared-pvc-2=true`。**1.35 節點的 CRI-O 拒絕簡寫映像名稱**（`ImageInspectError: short name mode is enforcing`），叢集工作負載與各專案 Jenkinsfile／yaml 已改為 `docker.io/...` 完整名稱。端點全 200、郵件 220／250。
