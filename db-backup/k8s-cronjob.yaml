@@ -17,6 +17,8 @@ data:
   PGHOST: "postgres"
   PGPORT: "5432"
   PGDATABASE: "peoplesystem"
+  # Latest-episode MP4 cache (>100 MB in one row): dumping it OOM-killed Postgres.
+  PG_DUMP_EXCLUDE_TABLE_DATA: "public.maya_sawa_youtube_latest_video"
   PGUSER: "postgres"
   # OCI Object Storage target
   OCI_NAMESPACE: "axbptfyngj39"

@@ -42,3 +42,10 @@ kubectl logs -n default job/keycloak-db-backup-manual --all-containers -f
   upload. A failed `pg_dump` prevents the upload container from running.
 - The Admin Console's **Partial export** does not include users. The PostgreSQL logical dump is the
   recovery copy for Keycloak users, realms, clients, roles, and stored configuration.
+
+## Excluded table data (2026-12-07)
+
+`PG_DUMP_EXCLUDE_TABLE_DATA` (space-separated, in `db-backup-config`) keeps a table's schema but skips its rows.
+`public.maya_sawa_youtube_latest_video` holds one >100 MB MP4. Dumping it pushed Postgres past its 1Gi limit,
+the backend was OOM-killed, the whole database restarted and the nightly backup failed. The row is a cache of
+the latest episode and is overwritten by the next one, so it is not backed up.
