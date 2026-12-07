@@ -28,8 +28,8 @@ flowchart TD
 
 備份與還原做法見技能 `oke-backup-restore`。2026-12-07 已完成：
 
-- SSO：雲端備份＋`F:ackup\keycloak-postgres-20261207.sql.gz`，還原到暫時資料庫比對一致。
-- 圖片：`F:ackup\oke-images-people-20261207.tar`。郵件：`F:ackup\oke-mail-20261207.tar`。
+- SSO：雲端備份＋`F:\backup\keycloak-postgres-20261207.sql.gz`，還原到暫時資料庫比對一致。
+- 圖片：`F:\backup\oke-images-people-20261207.tar`。郵件：`F:\backup\oke-mail-20261207.tar`。
 - 解除節點 IP 綁定：maya-sawa、ty-mail 用 label `shared-pvc=true`；image-server、`image-pv`、cluster-watch 用 `shared-pvc-2=true`；postgres、redis、jenkins 原本就用 `shared-pvc`。
 
 升級當天重做一次 SSO 與資料庫備份。
