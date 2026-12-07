@@ -26,21 +26,19 @@ flowchart TD
 
 ## 準備
 
-1. 資料庫備份：手動各跑一次 `db-backup`、`keycloak-db-backup` 並確認成功。
-2. 角色圖片：`F:\backup\oke-images-people-20261207.tar`；期間有新上傳就重備。縮圖可重產。
-3. 郵件資料：`ty-mail` 用 hostPath `/var/lib/ty-mail`（10.0.158.183），含 ARC 簽章私鑰；換節點前要另存，否則重建的金鑰與 DNS 記錄不一致。
-4. 解除節點 IP 綁定。新節點的 IP 不同，下列項目會排不上：
+備份與還原做法見技能 `oke-backup-restore`。2026-12-07 已完成：
 
-| 項目 | 目前綁定 | 改成 |
-|---|---|---|
-| maya-sawa、ty-mail | hostname 10.0.158.183 | label `shared-pvc=true` |
-| image-server、PV `image-pv` | hostname 10.0.159.167 | label `shared-pvc-2=true`（PV 的 nodeAffinity 不可改，要刪掉 PV／PVC 重建；Retain，不刪檔案） |
-| postgres、redis、jenkins | label `shared-pvc=true` | 不變 |
+- SSO：雲端備份＋`F:ackup\keycloak-postgres-20261207.sql.gz`，還原到暫時資料庫比對一致。
+- 圖片：`F:ackup\oke-images-people-20261207.tar`。郵件：`F:ackup\oke-mail-20261207.tar`。
+- 解除節點 IP 綁定：maya-sawa、ty-mail 用 label `shared-pvc=true`；image-server、`image-pv`、cluster-watch 用 `shared-pvc-2=true`；postgres、redis、jenkins 原本就用 `shared-pvc`。
+
+升級當天重做一次 SSO 與資料庫備份。
 
 ## 換節點（Basic cluster 沒有 node cycling）
 
 先把 node pool 版本設成目標版本，再一次一台：`kubectl drain` → 主控台刪除該節點 → 等 pool 補上新節點 → 立刻補 label → 確認 Pod 都 Ready，才換下一台。
 
+- **郵件**：OCI Load Balancer 的 backend set `TY-MAIL-25` 手動指向 `10.0.158.183:31225`，換掉該節點後要在主控台改成新節點 IP，並更新安全清單的出站規則（見 `mail/docs/MAIL_OPERATIONS_RUNBOOK.md`）。同時用 `oke-mail-*.tar` 還原 `/var/lib/ty-mail`。
 - 單節點期間只有 1 vCPU，網站會變慢或中斷。
 - `postgres` 有 PDB（最多停 1）。block volume 要等舊節點釋放才能掛到新節點。
 - 換掉 `shared-pvc-2` 那台後，用 `push-people` 傳回圖片並重產縮圖。

@@ -30,7 +30,7 @@ spec:
       terminationGracePeriodSeconds: 60
       # Node-local queue survives pod replacement, not node loss. See README backup instructions.
       nodeSelector:
-        kubernetes.io/hostname: 10.0.158.183
+        shared-pvc: "true"
       initContainers:
         - name: configure
           image: ghcr.io/docker-mailserver/docker-mailserver:16.0.1@sha256:a75d7ceea44e5828de67bcf0512589321c43d605d320ae4595f75972c8af329f
