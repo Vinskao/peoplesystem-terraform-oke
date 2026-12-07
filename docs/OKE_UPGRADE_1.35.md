@@ -38,7 +38,7 @@ flowchart TD
 
 先把 node pool 版本設成目標版本，再一次一台：`kubectl drain` → 主控台刪除該節點 → 等 pool 補上新節點 → 立刻補 label → 確認 Pod 都 Ready，才換下一台。
 
-- **郵件**：OCI Load Balancer 的 backend set `TY-MAIL-25` 手動指向 `10.0.158.183:31225`，換掉該節點後要在主控台改成新節點 IP，並更新安全清單的出站規則（見 `mail/docs/MAIL_OPERATIONS_RUNBOOK.md`）。同時用 `oke-mail-*.tar` 還原 `/var/lib/ty-mail`。
+- **郵件**：主網域走 K8s 管理的 NLB，不用手動改。換掉郵件所在節點時要先打包 `/var/lib/ty-mail`、新節點啟動郵件前還原（做法見技能 `oke-backup-restore`）。
 - 單節點期間只有 1 vCPU，網站會變慢或中斷。
 - `postgres` 有 PDB（最多停 1）。block volume 要等舊節點釋放才能掛到新節點。
 - 換掉 `shared-pvc-2` 那台後，用 `push-people` 傳回圖片並重產縮圖。
@@ -64,4 +64,4 @@ flowchart TD
 
 - 2026-12-07：控制面 1.30.1 → 1.31.10 → 1.32.10 → 1.33.10 完成，各版之後網站、API、圖片、SSO、maya-sawa 皆 200，工作負載全部 Ready。節點仍為 1.30.1（下一步換節點）。
 - 2026-12-07：第一輪換節點 1/2。10.0.159.167 → 10.0.157.87（v1.33.10、OL 8.10 build 1699）。drain 前停 jenkins 與 ty-mail（另一台 CPU 只剩 300m），否則排不下；補 label `shared-pvc-2=true` 後用 tar 還原圖片 548 檔。中斷約 5–10 分鐘（單機 1 vCPU 拉映像與啟動慢，Keycloak 啟動 160 秒）。刪節點時「Decrease node pool size」保持關閉。
-- 2026-12-07：第一輪換節點 2/2。10.0.158.183 → 10.0.149.91（v1.33.10），補 label `shared-pvc=true`，郵件 hostPath 用暫時 Pod 打包與還原（`F:ackup\oke-mail-hostpath-20261207.tar`）。**未完成**：OCI LB backend set `TY-MAIL-25` 仍指向舊 IP，需改 `10.0.149.91:31225`，LB 安全清單出站規則改 `10.0.149.91/32` TCP31225。
+- 2026-12-07：第一輪換節點 2/2。10.0.158.183 → 10.0.149.91（v1.33.10），補 label `shared-pvc=true`，郵件 hostPath 用暫時 Pod 打包與還原（`F:ackup\oke-mail-hostpath-20261207.tar`）。郵件主網域 `mx.tymultiverse.cc` 走 K8s 管理的 NLB 140.245.50.88，換節點後自動更新，SMTP 探測 220／250，不需手動改。舊網域 `mx.peoplesystem.tatdvsonorth.com` 指向的手動 listener `TY-MAIL-25`（140.245.52.231:25）已拒絕連線（cloud-controller 調和時移除）；要恢復舊網域收信，把 Hostinger 的 A 記錄改為 140.245.50.88。
