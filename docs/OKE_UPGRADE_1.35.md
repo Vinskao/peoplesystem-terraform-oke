@@ -63,3 +63,4 @@ flowchart TD
 ## 執行紀錄
 
 - 2026-12-07：控制面 1.30.1 → 1.31.10 → 1.32.10 → 1.33.10 完成，各版之後網站、API、圖片、SSO、maya-sawa 皆 200，工作負載全部 Ready。節點仍為 1.30.1（下一步換節點）。
+- 2026-12-07：第一輪換節點 1/2。10.0.159.167 → 10.0.157.87（v1.33.10、OL 8.10 build 1699）。drain 前停 jenkins 與 ty-mail（另一台 CPU 只剩 300m），否則排不下；補 label `shared-pvc-2=true` 後用 tar 還原圖片 548 檔。中斷約 5–10 分鐘（單機 1 vCPU 拉映像與啟動慢，Keycloak 啟動 160 秒）。刪節點時「Decrease node pool size」保持關閉。
