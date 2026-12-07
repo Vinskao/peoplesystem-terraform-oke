@@ -59,3 +59,7 @@ flowchart TD
 - <https://docs.oracle.com/en-us/iaas/Content/ContEng/Tasks/contengupgradingk8sworkernode_topic-Upgrading_managed_nodes_to_k8s_135.htm>
 - <https://cert-manager.io/docs/releases/>
 - <https://github.com/kubernetes/ingress-nginx/blob/main/README.md>
+
+## 執行紀錄
+
+- 2026-12-07：控制面 1.30.1 → 1.31.10 → 1.32.10 → 1.33.10 完成，各版之後網站、API、圖片、SSO、maya-sawa 皆 200，工作負載全部 Ready。節點仍為 1.30.1（下一步換節點）。
