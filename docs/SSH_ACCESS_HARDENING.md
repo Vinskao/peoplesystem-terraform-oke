@@ -12,15 +12,15 @@ flowchart LR
 
 `~/.ssh/config` 裡的 `oke-node` 其實是 **operator 管理主機**（10.0.0.69），不是 K8s 工作節點。
 
-## 1. 跳板機 22 port 只開放家用 IP（已完成）
+## 1. 跳板機 22 port 來源（限 IP 已撤回）
 
 - 位置：VCN `oke-xxtsrx` → NSG `bastion-xxtsrx` → 入站規則 TCP 22。
-- 2026-12-09 來源從 `0.0.0.0/0` 改成家用 IP `/32`（描述 `Allow SSH ingress to bastion from owner home IP only`）。
+- 2026-12-09 來源曾從 `0.0.0.0/0` 改成家用 IP `/32`。同日撤回，又改回 `0.0.0.0/0`（描述 `Allow SSH ingress to bastion (key + TOTP required, 2026-12-09)`），原因是 Mac 和外出時都要能連。目前的防護是金鑰加手機驗證碼（見第 2 節）。
 - 子網的 Default Security List 沒有 22 port 規則，所以只有這條 NSG 規則控制 SSH。
 - 改完後約有幾十秒延遲才生效。
 - 這條規則是在主控台手動改的，terraform 沒有管。
 
-**家用 IP 變了連不上時：** 用 `curl -4 https://api.ipify.org` 查新 IP，到上面那條 NSG 規則改來源。在外面要連，同樣把當下的 IP 加成另一條 `/32`，用完刪掉。
+**若要再限 IP：** 把來源改成 `/32`。之後如果連線逾時，先用 `curl -4 https://api.ipify.org` 查目前 IP，再跟規則比對。
 
 ## 2. 跳板機雙因素：金鑰＋手機驗證碼（2026-12-09 啟用）
 
