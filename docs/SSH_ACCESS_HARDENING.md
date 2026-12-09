@@ -22,17 +22,17 @@ flowchart LR
 
 **家用 IP 變了連不上時：** 用 `curl -4 https://api.ipify.org` 查新 IP，到上面那條 NSG 規則改來源。在外面要連，同樣把當下的 IP 加成另一條 `/32`，用完刪掉。
 
-## 2. 改用硬體綁定金鑰（進行中）
+## 2. 跳板機雙因素：金鑰＋手機驗證碼（2026-12-09 啟用）
 
-目標是每台電腦各用自己無法匯出的金鑰，取代兩台電腦共用、沒有密碼保護的 `id_ed25519`：
+- 原本計畫用 Windows Hello 綁定金鑰（`ecdsa-sk`），但這台是 Windows 10，內建的 OpenSSH 只接受外接的 USB 金鑰，不能用 Windows Hello，所以改成手機驗證碼（TOTP）。
+- 跳板機（Oracle Linux 8.10）安裝 EPEL 的 `google-authenticator`，PAM 只要求驗證碼，不要求 Linux 密碼。sshd 設定 `AuthenticationMethods publickey,keyboard-interactive`。
+- 只在跳板機設定；operator 只能經由跳板機進去，等於也一起受到保護。
+- 啟用時排了 `systemd-run` 計時器，時間到會自動還原。另外保留一條已登入的連線，並在新連線測試成功後才取消計時器。第一次因為測試時計時器已經跑完、設定被還原，又重做了一次。
+- 備份檔：跳板機上的 `/etc/ssh/sshd_config.before-totp-20261209`、`/etc/pam.d/sshd.before-totp-20261209`。
+- 操作手冊（含緊急備用碼保管箱、手機不見怎麼辦、怎麼還原）：skill `bastion-ssh-totp`。
+- **影響**：AI 工具不能再自己直接 `ssh oke-node`，每次連線都要使用者輸入驗證碼。
 
-- **Windows**：用 Windows 內建 OpenSSH（9.5）產生 `ecdsa-sk` 金鑰，每次連線用 Windows Hello 確認。Git Bash 的 ssh 不能呼叫 Windows Hello。
-- **Mac**：用 Secretive 在 Secure Enclave 產生金鑰，每次連線按 Touch ID。
+## 3. 尚未處理
 
-新公鑰要加到三個地方：
-
-1. 跳板機的 `authorized_keys`
-2. operator 主機的 `authorized_keys`
-3. 節點池的 SSH 公鑰（只影響之後新建的節點）
-
-兩台電腦都測試成功後，才移除舊的 `id_ed25519`。
+- `PermitRootLogin` 還是 `yes`，可以改成 `no`。
+- 兩台電腦共用的 `id_ed25519` 還是沒有密碼保護。現在要連進來還得有驗證碼，所以金鑰外流的風險降低了。
