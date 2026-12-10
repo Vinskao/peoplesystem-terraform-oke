@@ -23,10 +23,7 @@ if ($Check) {
 
 # A visible window, because the bastion asks for the code on the console. Closing it closes the tunnel.
 $shell = if (Get-Command pwsh -ErrorAction SilentlyContinue) { 'pwsh' } else { 'powershell' }
-$inner = "`$host.UI.RawUI.WindowTitle = 'oke-tunnel (keep open)'; " +
-         "Write-Host 'Enter the verification code ONCE. Keep this window open; closing it closes the tunnel.' -ForegroundColor Cyan; " +
-         "ssh -N oke-tunnel; Write-Host 'Tunnel closed.' -ForegroundColor Yellow"
-Start-Process $shell -ArgumentList '-NoExit', '-Command', $inner
+Start-Process $shell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'oke-tunnel-window.ps1')
 Write-Host "Opened the oke-tunnel window. Type the verification code there once." -ForegroundColor Cyan
 
 # Wait up to 3 minutes for the user to type the code.
