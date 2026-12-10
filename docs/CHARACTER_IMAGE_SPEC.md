@@ -6,18 +6,23 @@
 給 AI 的完整指令在 `https://tymultiverse.cc/palais/character-fit`（公開但 noindex，因為 AI 無法登入）。
 指令內容在前端 `src/scripts/palais/characterFitPrompt.ts`，數字以本 repo 的 `scripts/fit_character.py` 為準；前端測試會比對兩邊常數。
 
-## 規格（2026-12-10 量測現有角色）
+## 規格（2026-12-10 以臉部特徵點量測現有角色）
 
 | 項目 | 值 | 依據 |
 |---|---|---|
 | 畫布 | 3478 × 6423 px，透明 PNG | 147／162 張 |
 | 腳底 | y = 6328 | 八成落在 6274–6380 |
-| 身高 | 身體像素（頭頂→腳底）= 22.67 × heightCm + 259 | 77 張與 sheet 身高比對，相關係數 0.97 |
-| 頭部 | 臉寬約 412 px，容許 ±15% | 八成落在 357–459；頭部大小與身高相關只有 0.40，證實大家的頭差不多大 |
-| 位置 | 臉置中；武器、道具不算身高 | 頭頂只在臉的寬度範圍內找 |
+| 身高 | 眼睛→腳底 = 21.17 × heightCm + 189 px | 87 張，相關 0.995，散布 ±2.6 cm |
+| 頭部 | 眼睛→下巴 = 0.513 × heightCm + 168 px，**誤差 0** | 87 張；高的人頭較大（Azusa 222 cm 最大 330 px） |
+| 位置 | 雙眼中點置中 | 頭髮、兜帽、帽子、武器、道具都不算 |
+
+量測用 MediaPipe Face Landmarker（468 點；33／263 眼角、152 下巴），140／149 張偵測得到。
+早期版本用 OpenCV Haar 臉框與「最高的非透明像素」當頭頂，會把頭髮、兜帽算進去（李宇晴的兜帽讓她被縮小），已淘汰。
+
+**頭部由腳本精確修正**：依身高縮放後，頭部若不等於目標，腳本以下巴為錨點、往脖子平滑淡出地縮放頭部，再量一次，直到誤差 ≤ 1 px（特徵點精度）。差距超過 ±25% 視為原圖比例錯誤，要求重新生成。
+例：許雅涵 163 cm 原圖頭 283 px → 252 px（×0.883）；李宇晴 158 cm 原圖 230 px → 249 px（×1.078）。
 
 背景以前看起來是綠色，其實是調色盤中設成透明的顏色（71,112,76，alpha 0）。不透明的只有 `reporter*`、`prison13` 這類非單人全身圖。
-照這個比例，畫布最高可放約 268 cm。
 
 ## 流程
 
@@ -30,28 +35,35 @@ flowchart TD
   W --> H
   H --> E[AI 編輯圖片：補齊全身、去背]
   E --> F[python fit_character.py 圖 --name --height]
-  F --> R{exit code}
-  R -- 0 --> O[characters/name.png<br/>+ _fit-preview/name.jpg]
-  R -- 2 頭身比不合 --> P{看預覽}
-  P -- 真的不合 --> E
-  P -- 偵測誤判 --> X[加 --allow-off-spec 重跑] --> O
-  R -- 3 輸入問題 --> E
+  F --> M[依身高縮放 眼睛→腳底]
+  M --> K{頭部 = 身高目標？}
+  K -- 否，差距 ≤25% --> HR[腳本縮放頭部<br/>錨點下巴] --> M
+  K -- 是 --> O[characters/name.png<br/>+ _fit-preview/name.jpg]
+  K -- 差距 >25% / 無臉 / 背景不對 --> E
   O --> C[使用者檢核預覽]
   C -- OK --> PP[push-people 上傳] --> G[/palais/group 出現/]
+  W --> T[Apps Script autoSyncPeople<br/>每 10 分鐘比對 memberMain 雜湊] --> DB[(people DB)] --> G
 ```
+
+## sheet → DB 自動同步
+
+`apps-script/PeopleAutoSync.gs`（放進 Apps Script 專案 people-statistics，與 People.gs 同專案）。
+時間觸發每 10 分鐘讀 `memberMain` 算 SHA-256，內容有變才呼叫既有的 `syncPeople()`（依 name upsert，不會 delete-all）；失敗不存雜湊，下一輪自動重試。
+不用 onEdit／onChange：AI 透過 Sheets API 寫入的列不會觸發這兩種觸發器。
+安裝：把檔案貼進專案，於編輯器執行一次 `installPeopleAutoSync()` 並授權；移除用 `uninstallPeopleAutoSync()`。
 
 ## 開發方法
 
-- **先量再定規格**：規格不是設計出來的，是從現有 160 張量出來的（透明通道找輪廓、OpenCV Haar 偵測臉、和 sheet 身高做線性回歸）。之後新增大量角色時可重跑量測，調整 `fit_character.py` 常數與前端 `CHARACTER_SPEC`（測試會要求兩邊一致）。
-- **身高為硬約束，頭部為檢查**：最初用臉寬縮放，連現有角色自己都對不回去（臉寬 ±12% 的雜訊直接變成身高誤差）。改成依 sheet 身高縮放，再檢查臉寬是否在 ±15% 內。對現有角色：偵測到臉的 78 張中 62 張通過，其餘多為偵測框到頭髮或手。
-- **程式負責尺寸，AI 只負責畫**：縮放、擺位、驗收都在腳本裡，結果可重現；AI（GPT）只做補全身、去背、調整身體比例。純色背景腳本可自行去除；照片背景需要 AI 或 `rembg` 去背。
+- **先量再定規格**：規格是從現有角色量出來的（透明通道找腳底、MediaPipe 特徵點找眼睛與下巴、和 sheet 身高做線性回歸）。新增大量角色後可重跑量測，調整 `fit_character.py` 常數與前端 `CHARACTER_SPEC`（測試會要求兩邊一致）。
+- **用眼睛與下巴，不用輪廓**：輪廓頂端會包含頭髮、兜帽、帽子、武器；眼睛到腳底與身高的相關從 0.97 提升到 0.995。
+- **頭部跟身高成比例、誤差 0**：使用者規則是頭部依身高對應而非固定大小；百分比容許值被否決，改成腳本自動把頭修到目標值。AI 只負責補全身與去背，尺寸全在程式內，結果可重現。
 - **不自動上傳**：腳本只寫進 `characters/` 第一層與 `_fit-preview/`（子資料夾不會被 push-people 上傳），已有同名檔需 `--force`，舊檔備份到 `_fit-backup/`。
 
 ## 測試
 
 ```bash
-python -m unittest scripts/test_fit_character.py      # 目標計算、去背、Ann.png 回歸（需本機角色圖）
+python -m unittest scripts/test_fit_character.py   # 目標計算、去背、Hitomi 回歸、兜帽不算身高；HSU_CUT=<圖> 另測頭部自動修正
 # 前端：tests/palais/characterFitPrompt.test.ts（指令內容、與 fit_character.py 常數一致）
 ```
 
-依賴：`python -m pip install pillow numpy opencv-python`（去照片背景另需 `rembg[cpu]`）。
+依賴：`python -m pip install pillow numpy opencv-python mediapipe`（模型首次執行自動下載到 `~/.cache/ty-character-fit/`；去照片背景另需 `rembg[cpu]`）。

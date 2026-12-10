@@ -16,27 +16,40 @@ CHAR_DIR = pathlib.Path(os.environ.get("CHARACTERS_DIR", pathlib.Path.home() / "
 
 
 class TargetMath(unittest.TestCase):
-    def test_body_px_from_height(self):
-        # spec: body = 22.67 * cm + 259  (fitted on 77 existing characters)
-        self.assertEqual(fc.target_body_px(177), round(22.67 * 177 + 259))
-        self.assertEqual(fc.target_head_top(177), fc.FEET_Y - fc.target_body_px(177))
+    def test_eye_line_from_height(self):
+        # spec: eye line -> feet = 21.17 * cm + 189  (87 characters, corr 0.995)
+        self.assertEqual(fc.target_eye_feet(177), round(21.17 * 177 + 189))
+        self.assertEqual(fc.target_eye_y(177), fc.FEET_Y - fc.target_eye_feet(177))
 
     def test_too_tall_for_canvas_is_rejected(self):
         with self.assertRaises(fc.FitError):
-            fc.target_head_top(300)
+            fc.target_eye_y(300)
+
+    def test_head_target_follows_height(self):
+        # spec: eye line -> chin = 0.513 * cm + 168; taller characters have bigger heads
+        self.assertEqual(fc.target_head(158), round(0.513 * 158 + 168))
+        self.assertLess(fc.target_head(158), fc.target_head(222))
 
     def test_plan_scales_to_sheet_height(self):
-        # body 2136 px -> target 4272 for 177 cm => scale 2.0; face 206 -> 412 = standard head
-        p = fc.plan(face_w=206, head_top=100, feet=2236, height_cm=177)
+        target = fc.target_eye_feet(177)
+        head = fc.target_head(177)
+        # eye->feet is half the target => scale 2; eye->chin head/2 -> head = on target
+        p = fc.plan(eye_chin=head / 2, eye_y=100, feet=100 + target / 2, height_cm=177)
         self.assertAlmostEqual(p["scale"], 2.0, places=3)
-        self.assertEqual(p["face_w_px"], fc.FACE_W)
+        self.assertEqual(p["head_diff_px"], 0)
         self.assertTrue(p["ok"])
 
-    def test_plan_flags_oversized_head(self):
-        # same body, face 260 -> 520 px after scaling = head 26% too big -> body must be longer
-        p = fc.plan(face_w=260, head_top=100, feet=2236, height_cm=177)
-        self.assertFalse(p["ok"])
-        self.assertGreater(p["body_stretch"], 1.15)
+    def test_first_attempts_are_rejected_in_px(self):
+        t = fc.target_eye_feet(163)
+        big = fc.plan(eye_chin=280, eye_y=0, feet=t, height_cm=163)     # 許雅涵 first try
+        self.assertFalse(big["ok"])
+        self.assertEqual(big["head_diff_px"], 280 - fc.target_head(163))
+        t = fc.target_eye_feet(158)
+        small = fc.plan(eye_chin=230, eye_y=0, feet=t, height_cm=158)   # 李宇晴 first try
+        self.assertFalse(small["ok"])
+        self.assertLess(small["head_diff_px"], 0)
+        self.assertTrue(fc.plan(eye_chin=fc.target_head(158) + 1, eye_y=0, feet=t, height_cm=158)["ok"])
+        self.assertFalse(fc.plan(eye_chin=fc.target_head(158) + 3, eye_y=0, feet=t, height_cm=158)["ok"])
 
 
 class BackgroundKey(unittest.TestCase):
@@ -56,20 +69,44 @@ class BackgroundKey(unittest.TestCase):
         self.assertTrue((out == a).all())
 
 
-@unittest.skipUnless((CHAR_DIR / "Ann.png").exists(), "needs local character images")
+@unittest.skipUnless((CHAR_DIR / "Hitomi.png").exists(), "needs local character images")
 class RealCharacter(unittest.TestCase):
-    def test_existing_character_already_fits_spec(self):
-        # Ann is 177 cm in the sheet; refitting her own image must stay on spec.
-        res = fc.fit(Image.open(CHAR_DIR / "Ann.png"), height_cm=177)
-        self.assertTrue(res["report"]["ok"], res["report"])
+    def test_standard_character_refits_on_spec(self):
+        # Hitomi (214 cm): refitting her own image keeps feet, eye line and size on spec.
+        res = fc.fit(Image.open(CHAR_DIR / "Hitomi.png"), height_cm=214)
+        rep = res["report"]
+        self.assertTrue(rep["ok"], rep)
+        self.assertLessEqual(abs(rep["head_diff_px"]), fc.HEAD_TOLERANCE_PX)
         img = res["image"]
         self.assertEqual(img.size, (fc.CANVAS_W, fc.CANVAS_H))
         alpha = np.asarray(img.getchannel("A")) > 32
-        bottom = np.where(alpha.any(1))[0][-1]
-        self.assertLess(abs(bottom - fc.FEET_Y), 8)
+        self.assertLess(abs(np.where(alpha.any(1))[0][-1] - fc.FEET_Y), 8)
         self.assertEqual(img.getchannel("A").getpixel((0, 0)), 0)
-        # head top lands where the sheet height says (within detector noise)
-        self.assertLess(abs(res["report"]["head_top_y"] - fc.target_head_top(177)), 8)
+        self.assertLess(abs(rep["eye_y"] - fc.target_eye_y(214)), 4)
+
+    def test_hood_does_not_count_as_height(self):
+        # Adding a tall block above the head (hood/hat) must not change the eye line placement.
+        src = Image.open(CHAR_DIR / "Hitomi.png").convert("RGBA")
+        hat = src.copy()
+        a = np.asarray(hat).copy()
+        rows = np.where((a[..., 3] > 32).any(1))[0]
+        cols = np.where((a[..., 3] > 32)[rows[0] + 5])[0]
+        a[max(rows[0] - 300, 0):rows[0] + 5, cols[0]:cols[-1] + 1] = (20, 20, 20, 255)
+        hat = Image.fromarray(a, "RGBA")
+        e1 = fc.fit(src, 214)["report"]["eye_y"]
+        e2 = fc.fit(hat, 214)["report"]["eye_y"]
+        self.assertLess(abs(e1 - e2), 4)
+
+
+    def test_oversized_head_is_corrected_exactly(self):
+        # 許雅涵's first cut-out had a head 28 px too big for 163 cm; the script must fix it itself.
+        cut = pathlib.Path(os.environ.get("HSU_CUT", ""))
+        if not cut.is_file():
+            self.skipTest("set HSU_CUT to the cut-out image")
+        rep = fc.fit(Image.open(cut), 163)["report"]
+        self.assertGreater(rep["head_px_before"], fc.target_head(163) + 10)
+        self.assertLessEqual(abs(rep["head_diff_px"]), fc.HEAD_TOLERANCE_PX)
+        self.assertLess(rep["head_resized"], 1)
 
 
 if __name__ == "__main__":
