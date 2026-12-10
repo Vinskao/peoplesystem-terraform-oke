@@ -2,6 +2,8 @@
 
 本地開發時，常需把 `~/Pictures/images/characters/` 的圖片更新到叢集內供圖的位置。一個縮短指令 `push-people` 可一鍵完成完整流程。
 
+> 新角色圖要先符合規格：見 [CHARACTER_IMAGE_SPEC.md](CHARACTER_IMAGE_SPEC.md)（`scripts/fit_character.py`，AI 指令在 `/palais/character-fit`）。
+
 **供圖架構**：圖片由 `default/image-server`（nginx）pod 提供，掛 PVC `image-pvc` 到 `/images/people`，pod 跑在 node `10.0.159.167`。前端從 `https://tymultiverse.cc/images/people/<name>.png` 取圖。
 
 **`push-people` 做的事（完整四步）**：
