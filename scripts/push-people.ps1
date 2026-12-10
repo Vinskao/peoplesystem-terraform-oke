@@ -10,7 +10,7 @@
 # Bump this whenever the script changes. It is printed on every run so that a
 # pasted log immediately shows which version produced it - the profile only
 # re-reads this file when it loads, so a stale session is easy to miss.
-$script:PushPeopleVersion = '2026.12.10-1'
+$script:PushPeopleVersion = '2026.12.10-2'
 
 # Re-reads this file into the current session. Use after the repo copy changes,
 # instead of remembering `. $PROFILE` (which also re-runs everything else).
@@ -68,9 +68,17 @@ function Send-PushTar {
   try {
     $in = $proc.StandardInput.BaseStream
     $buf = New-Object byte[] 1048576
+    $total = [Math]::Max($fs.Length, 1); $sent = 0; $nextMark = 10
     while (($n = $fs.Read($buf, 0, $buf.Length)) -gt 0) {
       try { $in.Write($buf, 0, $n); $in.Flush() } catch { break }   # ssh already exited (login failed): stop feeding it
+      $sent += $n
+      $pct = [int](100 * $sent / $total)
+      if ($pct -ge $nextMark -and $pct -lt 100) {   # a line every 10 percent; the first one only appears after login succeeded
+        Write-Host ("  uploaded {0} / {1} MB ({2}%)" -f [Math]::Round($sent / 1MB, 1), [Math]::Round($total / 1MB, 1), $pct) -ForegroundColor DarkGray
+        $nextMark = $pct - ($pct % 10) + 10
+      }
     }
+    Write-Host "  upload sent, waiting for the server to finish (migrating into the pod) ..." -ForegroundColor DarkGray
   } finally {
     $fs.Close()
     try { $proc.StandardInput.Close() } catch { }
@@ -270,8 +278,14 @@ if [ -z "$POD" ]; then echo "ERROR: image-server pod not found"; exit 1; fi
 # file was lost). Retry, check the size in the pod, and keep any file that still fails so it can be retried.
 n=0
 : > /tmp/_failed.txt
+total=0
+for f in /tmp/*.png /tmp/*.mp4; do [ -f "$f" ] && total=$((total+1)); done
+echo "migrating $total files into the pod (progress every 10 files) ..."
+i=0; t0=$(date +%s)
 for f in /tmp/*.png /tmp/*.mp4; do
   [ -f "$f" ] || continue
+  i=$((i+1))
+  if [ $((i % 10)) -eq 0 ] || [ "$i" -eq "$total" ]; then echo "  [$i/$total] $(( $(date +%s) - t0 ))s  $(basename "$f")"; fi
   name=$(basename "$f"); want=$(wc -c < "$f" | tr -d ' '); ok=0
   for try in 1 2 3; do
     kubectl cp "$f" "$POD:/images/people/$name" >/dev/null 2>&1

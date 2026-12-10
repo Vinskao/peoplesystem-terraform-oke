@@ -33,6 +33,7 @@ sequenceDiagram
 - **檔名防護**：tar 裡另有 `_push_names.txt`（UTF-8 檔名清單）。伺服器解開後逐一核對，只要有檔名變形（例如語系造成中文亂碼）或數量不符，就整批中止、不搬任何檔，並提示改用舊流程。
 - **舊流程備援**：`push-people -Legacy` 仍走 `scp` + `ssh`（兩次驗證碼）。
 - **為什麼不用 `tar -r`（追加）**：bsdtar 追加時會重讀封存並弄壞中文檔名（出現 `Can't translate pathname ... to CP437`），所以一律先放進同一個暫存資料夾、一次 `tar -c`。
+- **進度顯示**：上傳每 10% 印一行；進 pod 每 10 個檔印一行（含已耗時秒數）。進 pod 是逐檔 `kubectl cp` 並核對大小（每檔最多重試 3 次），檔多時要幾分鐘，沒有進度行就會像卡住。
 - **本機自我測試**：`powershell -NoProfile -File scripts\test-push-people.ps1`（不連網、不需驗證碼；用 Git Bash 的 GNU tar 在 `LC_ALL=C` 下當假伺服器，驗證 130+ 檔、中文檔名、二進位內容逐位元組一致，以及檔名不符時會中止）。
 - Mac／Linux 的 `push-people.sh` 沒改：OpenSSH 在那邊可用 `ControlMaster` 重用連線。
 
