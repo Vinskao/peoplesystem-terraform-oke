@@ -10,7 +10,7 @@
 # Bump this whenever the script changes. It is printed on every run so that a
 # pasted log immediately shows which version produced it - the profile only
 # re-reads this file when it loads, so a stale session is easy to miss.
-$script:PushPeopleVersion = '2026.11.17-1'
+$script:PushPeopleVersion = '2026.12.10-1'
 
 # Re-reads this file into the current session. Use after the repo copy changes,
 # instead of remembering `. $PROFILE` (which also re-runs everything else).
@@ -19,7 +19,96 @@ function push-people-reload {
   Write-Host "reloaded push-people v$script:PushPeopleVersion" -ForegroundColor Green
 }
 
+# ---- one-connection upload helpers (2026-12-10) -------------------------------------------
+# oke-node sits behind the bastion (ProxyJump) and every ssh/scp call logs into the bastion again, which asks for a
+# phone verification code each time. scp + ssh therefore meant two codes. These helpers pack everything into ONE tar
+# and stream it through ONE ssh call that also runs the migrate script, so there is a single login and a single code.
+
+# Packs files (full paths) into one tar with bsdtar (System32\tar.exe; Git's GNU tar reads "C:" as a remote host).
+# A UTF-8 name list is added as _push_names.txt so the server can prove the (Chinese) file names survived the trip.
+function New-PushTar {
+  param([string[]]$Files, [string]$OutFile)
+  $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+  if (-not (Test-Path $tar)) { throw "tar.exe not found at $tar" }
+  if (Test-Path $OutFile) { Remove-Item -Force $OutFile }
+
+  # Everything goes into ONE staging folder (hard links: no extra disk space; a copy if the volume differs) so a single
+  # `tar -c` call writes the archive. Appending with `tar -r` makes bsdtar re-read the archive and mangle Chinese names.
+  $stage = Join-Path ([System.IO.Path]::GetTempPath()) ('push-people-' + [Guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $stage | Out-Null
+  try {
+    $names = @()
+    foreach ($f in $Files) {
+      $name = [System.IO.Path]::GetFileName($f)
+      $names += $name
+      $dest = Join-Path $stage $name
+      try { New-Item -ItemType HardLink -Path $dest -Target $f -ErrorAction Stop | Out-Null }
+      catch { Copy-Item -LiteralPath $f -Destination $dest }
+    }
+    [System.IO.File]::WriteAllText((Join-Path $stage '_push_names.txt'), (($names -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    & $tar -cf $OutFile -C $stage .
+    if ($LASTEXITCODE -ne 0) { throw "tar failed (code $LASTEXITCODE)" }
+  } finally {
+    Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+  }
+  return $OutFile
+}
+
+# Runs Exe with ArgLine and feeds TarFile to its stdin byte for byte (PowerShell's own pipe would re-encode it).
+# stdout/stderr stay on the console, and ssh asks for the verification code on the console, not on stdin.
+function Send-PushTar {
+  param([string]$Exe, [string]$ArgLine, [string]$TarFile)
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $Exe
+  $psi.Arguments = $ArgLine
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardInput = $true
+  $proc = [System.Diagnostics.Process]::Start($psi)
+  $fs = [System.IO.File]::OpenRead($TarFile)
+  try {
+    $in = $proc.StandardInput.BaseStream
+    $buf = New-Object byte[] 1048576
+    while (($n = $fs.Read($buf, 0, $buf.Length)) -gt 0) {
+      try { $in.Write($buf, 0, $n); $in.Flush() } catch { break }   # ssh already exited (login failed): stop feeding it
+    }
+  } finally {
+    $fs.Close()
+    try { $proc.StandardInput.Close() } catch { }
+  }
+  $proc.WaitForExit()
+  return $proc.ExitCode
+}
+
+# Server side, runs before the migrate script: the tar was unpacked into Base/_push; check every name from
+# _push_names.txt exists byte for byte (a wrong locale could garble Chinese names) and nothing else came along,
+# then move the files into Base where the migrate script expects them. Any mismatch aborts with nothing moved.
+function Get-PushRemotePrefix {
+  param([string]$Base = '/tmp')
+  $tpl = @'
+set -u
+BASE=@@BASE@@
+cd "$BASE/_push" || { echo "ERROR: upload folder missing"; exit 1; }
+fail() { echo "[x] $1 - nothing was migrated. Run: push-people -Legacy"; cd "$BASE"; rm -rf "$BASE/_push"; exit 1; }
+[ -f _push_names.txt ] || fail "name list missing"
+bad=0
+while IFS= read -r nm; do
+  [ -z "$nm" ] && continue
+  [ -f "./$nm" ] || { echo "ERROR: file name did not survive the transfer: $nm"; bad=1; }
+done < _push_names.txt
+want=$(grep -c . _push_names.txt)
+got=$(find . -maxdepth 1 -type f ! -name _push_names.txt | wc -l | tr -d ' ')
+[ "$bad" = 0 ] || fail "file names changed in transit"
+[ "$got" = "$want" ] || fail "expected $want files but received $got"
+rm -f _push_names.txt
+find . -maxdepth 1 -type f -exec mv -f -t "$BASE" {} +
+cd "$BASE" && rmdir "$BASE/_push"
+echo "received $got files over one connection"
+'@
+  return $tpl.Replace('@@BASE@@', $Base)
+}
+
 function push-people {
+  param([switch]$Legacy)   # -Legacy = old scp + ssh path (two verification codes)
   Write-Host "push-people v$script:PushPeopleVersion" -ForegroundColor DarkGray
 
   $src  = "$HOME\Pictures\images\characters"
@@ -144,18 +233,27 @@ function push-people {
     }
   }
 
-  # 1) single scp call = single SSH handshake (per-file scp would re-handshake every time)
-  Write-Host "[1/3] Uploading $($uploads.Count) files to oke-node:/tmp/ ..." -ForegroundColor Cyan
-  & scp $uploads "oke-node:/tmp/"
-  if ($LASTEXITCODE -ne 0) {
-    Write-Host "[x] scp failed (code $LASTEXITCODE)" -ForegroundColor Red
-    return
+  if ($Legacy) {
+    # 1) single scp call = single SSH handshake (per-file scp would re-handshake every time)
+    Write-Host "[1/3] Uploading $($uploads.Count) files to oke-node:/tmp/ (legacy: expect two verification codes) ..." -ForegroundColor Cyan
+    & scp $uploads "oke-node:/tmp/"
+    if ($LASTEXITCODE -ne 0) {
+      Write-Host "[x] scp failed (code $LASTEXITCODE)" -ForegroundColor Red
+      return
+    }
+    Write-Host "[2/3] Migrating into image-server pod ..." -ForegroundColor Cyan
+    Write-Host "[3/3] Writing pair-videos.json manifest and cleaning /tmp ..." -ForegroundColor Cyan
+  } else {
+    # one tar, one ssh call: upload + migrate + manifest + cleanup behind a single login (a single verification code)
+    $tarFile = Join-Path ([System.IO.Path]::GetTempPath()) 'push-people.tar'
+    Write-Host "[1/2] Packing $($uploads.Count) files ..." -ForegroundColor Cyan
+    New-PushTar -Files $uploads -OutFile $tarFile | Out-Null
+    $mb = [Math]::Round((Get-Item $tarFile).Length / 1MB, 1)
+    Write-Host "[2/2] Uploading $mb MB and migrating over ONE ssh connection - enter the verification code once when asked ..." -ForegroundColor Cyan
   }
 
-  # 2) migrate into the image-server pod (overwrite same names, keep the rest)
-  # 3) build pair-videos.json manifest from the pod's real directory listing
-  Write-Host "[2/3] Migrating into image-server pod ..." -ForegroundColor Cyan
-  Write-Host "[3/3] Writing pair-videos.json manifest and cleaning /tmp ..." -ForegroundColor Cyan
+  # migrate into the image-server pod (overwrite same names, keep the rest) and
+  # build pair-videos.json manifest from the pod's real directory listing
 
   # single-quoted here-string: PowerShell must NOT expand $(...) or $f - the remote shell handles them.
   #
@@ -262,11 +360,21 @@ if [ -s /tmp/_failed.txt ]; then echo "cleaned /tmp (except the failed files abo
   # Base64-encoding the script and passing it as a normal command-line
   # argument sidesteps both: a base64 blob has no CR/LF/BOM to corrupt, and
   # argument-passing never goes through the pipe-to-stdin encoding path.
+  if (-not $Legacy) { $remote = (Get-PushRemotePrefix) + "`n" + $remote }
   $remoteBytes = [System.Text.Encoding]::UTF8.GetBytes(($remote -replace "`r`n", "`n"))
   $remoteB64 = [Convert]::ToBase64String($remoteBytes)
-  & ssh oke-node "echo $remoteB64 | base64 -d | bash"
-  if ($LASTEXITCODE -ne 0) {
-    Write-Host "[!] remote step exited with code $LASTEXITCODE" -ForegroundColor Yellow
+  if ($Legacy) {
+    & ssh oke-node "echo $remoteB64 | base64 -d | bash"
+    $code = $LASTEXITCODE
+  } else {
+    # tar reads the upload from ssh's stdin; the script itself travels as a base64 argument (stdin is busy)
+    $sshExe = (Get-Command ssh -ErrorAction Stop).Source
+    $code = Send-PushTar -Exe $sshExe -TarFile $tarFile -ArgLine "oke-node `"rm -rf /tmp/_push; mkdir -p /tmp/_push && tar -xf - -C /tmp/_push && echo $remoteB64 | base64 -d | bash`""
+    Remove-Item -Force $tarFile -ErrorAction SilentlyContinue
+  }
+  if ($code -ne 0) {
+    Write-Host "[!] remote step exited with code $code" -ForegroundColor Yellow
+    if (-not $Legacy) { Write-Host "    If the single-connection upload keeps failing, run: push-people -Legacy (two codes)" -ForegroundColor Yellow }
     return
   }
 

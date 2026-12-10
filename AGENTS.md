@@ -285,7 +285,7 @@ kubectl -n default patch deploy jenkins --type merge -p '{
 
 ## 快速上傳角色圖片到 OKE image-server
 
-本地 `~/Pictures/images/characters/` 的第一層 png／mp4 用 `push-people` 一鍵上傳：mp4 先 faststart（`-c copy`，不重新編碼）→ `scp` 到 `oke-node` → `kubectl cp` 進 `default/image-server` pod 的 `/images/people`（**覆蓋同名檔、保留其餘**）→ 依 pod 內實際內容重產 `pair-videos.json` → 清 `/tmp`。
+本地 `~/Pictures/images/characters/` 的第一層 png／mp4 用 `push-people` 一鍵上傳：mp4 先 faststart（`-c copy`，不重新編碼）→ 打包成一個 tar、**一條 `ssh oke-node`（只要一次手機驗證碼）**串流上傳並在同一連線執行 → `kubectl cp` 進 `default/image-server` pod 的 `/images/people`（**覆蓋同名檔、保留其餘**）→ 依 pod 內實際內容重產 `pair-videos.json` → 清 `/tmp`。
 
 - **不要**用 `rm -rf /images/*` 全清再傳，會刪掉 PVC 內所有變體圖與影片。
 - 函式的唯一來源是 `scripts/push-people.ps1` / `scripts/push-people.sh`；腳本更新後已開著的視窗要 `push-people-reload`（先確認印出的版本號是最新）。

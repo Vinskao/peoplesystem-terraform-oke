@@ -6,12 +6,35 @@
 
 **供圖架構**：圖片由 `default/image-server`（nginx）pod 提供，掛 PVC `image-pvc` 到 `/images/people`，pod 跑在 node `10.0.159.167`。前端從 `https://tymultiverse.cc/images/people/<name>.png` 取圖。
 
-**`push-people` 做的事（完整四步）**：
+**`push-people` 做的事（2026-12-10 起：只連一次線、只要一次驗證碼）**：
 0. **faststart 預處理**：所有 mp4 先用 `ffmpeg -c copy -movflags +faststart` 重新封裝到 `.faststart/`（不重新編碼），上傳的是處理後的版本
-1. `scp` 本機第一層 png + 處理後的 mp4 → `oke-node:/tmp/`
-2. `ssh oke-node` → `kubectl cp /tmp/*` 進 `image-server` pod 的 `/images/people/`（**覆蓋同名檔、保留其餘**，非破壞性）
-3. 在 pod 內列出所有 `*.mp4`，產生 **`pair-videos.json`** 影片清單，一併放進 `/images/people/`
-4. `rm -f /tmp/*` 清乾淨 `/tmp`
+1. **打包**：本機第一層 png + 處理後的 mp4 → 一個 tar（`New-PushTar`，用 Windows 內建 `System32\tar.exe`；檔案先以硬連結放進暫存資料夾，再一次 `tar -c`）
+2. **一條 `ssh oke-node` 做完全部**：tar 經 ssh 的標準輸入串流上去（`Send-PushTar`，逐位元組，不經 PowerShell 管線）→ 伺服器解到 `/tmp/_push` 並核對檔名（`Get-PushRemotePrefix`）→ `kubectl cp` 進 `image-server` pod 的 `/images/people/`（**覆蓋同名檔、保留其餘**，非破壞性）→ 在 pod 內列出所有 `*.mp4` 產生 **`pair-videos.json`** → 清 `/tmp`
+3. 從公開網址驗證 `pair-videos.json`
+
+```mermaid
+sequenceDiagram
+  participant PC as 本機 push-people
+  participant B as oke-bastion（要驗證碼）
+  participant N as oke-node
+  PC->>PC: ffmpeg faststart、打包成一個 tar
+  PC->>B: ssh oke-node（一次登入、輸入一次驗證碼）
+  B->>N: ProxyJump
+  PC-->>N: tar 串流（stdin）
+  N->>N: 解到 /tmp/_push、核對檔名、kubectl cp、產 manifest、清 /tmp
+  N-->>PC: 結果文字
+  PC->>PC: 從 tymultiverse.cc 驗證 pair-videos.json
+```
+
+### 為什麼只要一次驗證碼
+
+`oke-node` 在跳板機後面（`ProxyJump oke-bastion`），**每個 `ssh`／`scp` 指令都會重新登入跳板機一次**，跳板機每次都問手機驗證碼（且同一組碼不能重用，要等下一個 30 秒）。舊流程 `scp` + `ssh` 等於兩次登入、兩個碼。Windows 的 OpenSSH 不支援 `ControlMaster` 連線重用，所以改成把上傳與遠端腳本放進同一個 `ssh` 指令。
+
+- **檔名防護**：tar 裡另有 `_push_names.txt`（UTF-8 檔名清單）。伺服器解開後逐一核對，只要有檔名變形（例如語系造成中文亂碼）或數量不符，就整批中止、不搬任何檔，並提示改用舊流程。
+- **舊流程備援**：`push-people -Legacy` 仍走 `scp` + `ssh`（兩次驗證碼）。
+- **為什麼不用 `tar -r`（追加）**：bsdtar 追加時會重讀封存並弄壞中文檔名（出現 `Can't translate pathname ... to CP437`），所以一律先放進同一個暫存資料夾、一次 `tar -c`。
+- **本機自我測試**：`powershell -NoProfile -File scripts\test-push-people.ps1`（不連網、不需驗證碼；用 Git Bash 的 GNU tar 在 `LC_ALL=C` 下當假伺服器，驗證 130+ 檔、中文檔名、二進位內容逐位元組一致，以及檔名不符時會中止）。
+- Mac／Linux 的 `push-people.sh` 沒改：OpenSSH 在那邊可用 `ControlMaster` 重用連線。
 
 ### 為什麼要 faststart（第 0 步）
 
