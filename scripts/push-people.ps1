@@ -10,7 +10,7 @@
 # Bump this whenever the script changes. It is printed on every run so that a
 # pasted log immediately shows which version produced it - the profile only
 # re-reads this file when it loads, so a stale session is easy to miss.
-$script:PushPeopleVersion = '2026.12.10-2'
+$script:PushPeopleVersion = '2026.12.11-1'
 
 # Re-reads this file into the current session. Use after the repo copy changes,
 # instead of remembering `. $PROFILE` (which also re-runs everything else).
@@ -277,6 +277,7 @@ if [ -z "$POD" ]; then echo "ERROR: image-server pod not found"; exit 1; fi
 # kubectl cp can fail on a single file (seen 2026-11-17: 231 uploaded, 230 migrated, then /tmp was wiped and the
 # file was lost). Retry, check the size in the pod, and keep any file that still fails so it can be retried.
 n=0
+thumb_failed=0
 : > /tmp/_failed.txt
 total=0
 for f in /tmp/*.png /tmp/*.mp4; do [ -f "$f" ] && total=$((total+1)); done
@@ -288,12 +289,33 @@ for f in /tmp/*.png /tmp/*.mp4; do
   if [ $((i % 10)) -eq 0 ] || [ "$i" -eq "$total" ]; then echo "  [$i/$total] $(( $(date +%s) - t0 ))s  $(basename "$f")"; fi
   name=$(basename "$f"); want=$(wc -c < "$f" | tr -d ' '); ok=0
   for try in 1 2 3; do
-    kubectl cp "$f" "$POD:/images/people/$name" >/dev/null 2>&1
-    got=$(kubectl exec "$POD" -- wc -c "/images/people/$name" 2>/dev/null | awk '{print $1}')
-    if [ "$got" = "$want" ]; then ok=1; break; fi
+    if kubectl cp "$f" "$POD:/images/people/$name" >/dev/null 2>&1; then
+      got=$(kubectl exec "$POD" -- wc -c "/images/people/$name" 2>/dev/null | awk '{print $1}')
+      if [ "$got" = "$want" ]; then ok=1; break; fi
+    fi
     sleep 2
   done
   if [ "$ok" = 1 ]; then n=$((n+1)); else echo "$name" >> /tmp/_failed.txt; fi
+  # BEGIN thumbnail publish
+  if [ "$ok" = 1 ] && [[ "$name" == *.png ]]; then
+    if (tmp=$(mktemp) || exit 1
+        trap 'rm -f -- "$tmp"' EXIT
+        ffmpeg -nostdin -loglevel error -y -i "$f" -vf "scale='min(320,iw)':-2" \
+          -frames:v 1 -c:v libwebp -quality 80 -f webp "$tmp" &&
+        kubectl exec -i "$POD" -- sh -c '
+          dir=/images/people/thumbs
+          mkdir -p "$dir" || exit 1
+          tmp=$(mktemp "$dir/.upload.XXXXXX") || exit 1
+          trap '\''rm -f -- "$tmp"'\'' EXIT
+          cat > "$tmp" && [ -s "$tmp" ] && chmod 644 "$tmp" && mv -f -- "$tmp" "$dir/$1"
+        ' sh "${name%.png}.webp" < "$tmp"); then
+      echo "thumbnail written: ${name%.png}.webp"
+    else
+      echo "WARN: thumbnail failed for $name (check ffmpeg with libwebp on oke-node and PVC permissions)" >&2
+      thumb_failed=1
+    fi
+  fi
+  # END thumbnail publish
 done
 echo "migrated $n files into $POD"
 if [ -s /tmp/_failed.txt ]; then
@@ -359,6 +381,7 @@ fi
 
 for f in /tmp/*.png /tmp/*.mp4; do [ -f "$f" ] && ! grep -qx "$(basename "$f")" /tmp/_failed.txt && rm -f "$f"; done; rm -f /tmp/_mp4s.txt /tmp/pair-videos.json
 if [ -s /tmp/_failed.txt ]; then echo "cleaned /tmp (except the failed files above)"; else rm -f /tmp/_failed.txt; echo "cleaned /tmp"; fi
+exit "$thumb_failed"
 '@
 
   # Never pipe $remote to ssh's stdin, and never pass it as a literal argument.

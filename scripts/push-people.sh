@@ -7,7 +7,7 @@
 # 每次改動就更新版本號。它會在每次執行時印出來，
 # 貼 log 給人看時一眼就知道跑的是哪一版 —— profile 只在載入時讀這個檔，
 # session 停在舊版是很容易忽略的陷阱。
-PUSH_PEOPLE_VERSION='2026.11.17-1'
+PUSH_PEOPLE_VERSION='2026.12.11-1'
 
 push-people() {
   echo "push-people v$PUSH_PEOPLE_VERSION"
@@ -125,17 +125,39 @@ if [ -z "$POD" ]; then echo "ERROR: image-server pod not found"; exit 1; fi
 # kubectl cp can fail on a single file (seen 2026-11-17: 231 uploaded, 230 migrated, then /tmp was wiped and the
 # file was lost). Retry, check the size in the pod, and keep any file that still fails so it can be retried.
 n=0
+thumb_failed=0
 : > /tmp/_failed.txt
 for f in /tmp/*.png /tmp/*.mp4; do
   [ -f "$f" ] || continue
   name=$(basename "$f"); want=$(wc -c < "$f" | tr -d ' '); ok=0
   for try in 1 2 3; do
-    kubectl cp "$f" "$POD:/images/people/$name" >/dev/null 2>&1
-    got=$(kubectl exec "$POD" -- wc -c "/images/people/$name" 2>/dev/null | awk '{print $1}')
-    if [ "$got" = "$want" ]; then ok=1; break; fi
+    if kubectl cp "$f" "$POD:/images/people/$name" >/dev/null 2>&1; then
+      got=$(kubectl exec "$POD" -- wc -c "/images/people/$name" 2>/dev/null | awk '{print $1}')
+      if [ "$got" = "$want" ]; then ok=1; break; fi
+    fi
     sleep 2
   done
   if [ "$ok" = 1 ]; then n=$((n+1)); else echo "$name" >> /tmp/_failed.txt; fi
+  # BEGIN thumbnail publish
+  if [ "$ok" = 1 ] && [[ "$name" == *.png ]]; then
+    if (tmp=$(mktemp) || exit 1
+        trap 'rm -f -- "$tmp"' EXIT
+        ffmpeg -nostdin -loglevel error -y -i "$f" -vf "scale='min(320,iw)':-2" \
+          -frames:v 1 -c:v libwebp -quality 80 -f webp "$tmp" &&
+        kubectl exec -i "$POD" -- sh -c '
+          dir=/images/people/thumbs
+          mkdir -p "$dir" || exit 1
+          tmp=$(mktemp "$dir/.upload.XXXXXX") || exit 1
+          trap '\''rm -f -- "$tmp"'\'' EXIT
+          cat > "$tmp" && [ -s "$tmp" ] && chmod 644 "$tmp" && mv -f -- "$tmp" "$dir/$1"
+        ' sh "${name%.png}.webp" < "$tmp"); then
+      echo "thumbnail written: ${name%.png}.webp"
+    else
+      echo "WARN: thumbnail failed for $name (check ffmpeg with libwebp on oke-node and PVC permissions)" >&2
+      thumb_failed=1
+    fi
+  fi
+  # END thumbnail publish
 done
 echo "migrated $n files into $POD"
 if [ -s /tmp/_failed.txt ]; then
@@ -199,7 +221,10 @@ fi
 
 for f in /tmp/*.png /tmp/*.mp4; do [ -f "$f" ] && ! grep -qx "$(basename "$f")" /tmp/_failed.txt && rm -f "$f"; done; rm -f /tmp/_mp4s.txt /tmp/pair-videos.json
 if [ -s /tmp/_failed.txt ]; then echo "cleaned /tmp (except the failed files above)"; else rm -f /tmp/_failed.txt; echo "cleaned /tmp"; fi
+exit "$thumb_failed"
 REMOTE
+    local remote_status=$?
+    if [ "$remote_status" -ne 0 ]; then return "$remote_status"; fi
     # [驗證] 從「前端實際會走的公開網址」把 manifest 抓回來驗一次。
     # 光看上傳成功不夠 —— 之前就發生過檔案上去了但內容不是合法 JSON，
     # 前端靜默退回 probe，於是三人組永遠讀不到卻沒人發現。
