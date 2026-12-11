@@ -1,0 +1,45 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(require('node:path').join(__dirname, 'People.gs'), 'utf8');
+
+function sync(rows) {
+  const bodies = [];
+  const context = vm.createContext({
+    SpreadsheetApp: { getActiveSpreadsheet: () => ({
+      getSheetByName: () => ({ getDataRange: () => ({ getValues: () => rows }) })
+    }) },
+    PropertiesService: { getScriptProperties: () => ({}) },
+    Logger: { log() {} }
+  });
+  vm.runInContext(source, context);
+  context.peopleSyncAccessToken_ = () => 'fixture-token';
+  context.fetchWithRetry_ = (_, request) => {
+    bodies.push(JSON.parse(request.payload));
+    return { getResponseCode: () => 202 };
+  };
+  return { run: () => context.syncPeople(), bodies };
+}
+
+test('sync reads both trait values by header with a movable column', () => {
+  for (const rows of [
+    [['name', 'trait'], ['Alpha', 'dominant'], ['Beta', 'submissive']],
+    [['trait', 'name'], ['dominant', 'Alpha'], ['submissive', 'Beta']]
+  ]) {
+    const syncRun = sync(rows);
+    syncRun.run();
+    assert.deepEqual(syncRun.bodies[0].map(p => p.trait), ['dominant', 'submissive']);
+  }
+});
+
+test('sync omits blank trait and rejects other values before posting', () => {
+  const blank = sync([['name', 'trait'], ['Alpha', '']]);
+  blank.run();
+  assert.equal(Object.hasOwn(blank.bodies[0][0], 'trait'), false);
+
+  const invalid = sync([['name', 'trait'], ['Alpha', 'other']]);
+  assert.throws(invalid.run, /Invalid trait/);
+  assert.deepEqual(invalid.bodies, []);
+});
