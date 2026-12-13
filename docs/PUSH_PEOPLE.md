@@ -17,9 +17,10 @@ sequenceDiagram
   participant PC as 本機 push-people
   participant B as oke-bastion（要驗證碼）
   participant N as oke-node
-  PC->>PC: ffmpeg faststart、產 320px WebP 縮圖、打包成一個 tar
-  PC->>B: ssh oke-node（一次登入、輸入一次驗證碼）
+  PC->>B: 一開始就輸入驗證碼、ssh oke-node 登入
   B->>N: ProxyJump
+  N-->>PC: LOGGED IN（人可以離開）
+  PC->>PC: ffmpeg faststart、產 320px WebP 縮圖、打包成一個 tar
   PC-->>N: tar 串流（stdin）
   N->>N: 解到 /tmp/_push、核對檔名、上傳原檔
   N->>N: 把成功上傳的 PNG 對應縮圖寫入 PVC 的 thumbs/
@@ -29,6 +30,8 @@ sequenceDiagram
 ```
 
 ### 為什麼只要一次驗證碼
+
+PowerShell 版（2026.12.13-2 起）先問驗證碼，經 `SSH_ASKPASS`（`oke-tunnel-askpass.cmd`）登入，連線在 stdin 上等待，本機再轉檔打包；等待期間靠 `ServerAliveInterval=30` 保持連線。Bash 版尚未改，仍是傳輸時才問。
 
 `oke-node` 在跳板機後面（`ProxyJump oke-bastion`），**每個 `ssh`／`scp` 指令都會重新登入跳板機一次**，跳板機每次都問手機驗證碼（且同一組碼不能重用，要等下一個 30 秒）。舊流程 `scp` + `ssh` 等於兩次登入、兩個碼。Windows 的 OpenSSH 不支援 `ControlMaster` 連線重用，所以改成把上傳與遠端腳本放進同一個 `ssh` 指令。
 

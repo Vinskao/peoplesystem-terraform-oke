@@ -66,6 +66,15 @@ foreach ($k in $sent.Keys) {
 }
 Check ($bad -eq 0) 'all bytes identical, Chinese names intact'
 
+Write-Host 'login first, upload later (ssh is started before the files are ready)'
+$late = Join-Path $root 'server\late'; New-Item -ItemType Directory -Path $late | Out-Null
+$early = Start-PushSsh -Exe $bash -ArgLine ('-c "LC_ALL=C tar -xf - -C ' + (ToBash $late) + '"') -Code '123456'
+Check (-not $env:OKE_TOTP) 'the code does not stay in this session'
+Start-Sleep -Seconds 3
+Check (-not $early.HasExited) 'connection waits while local work runs'
+$code = Send-PushTar -Process $early -TarFile $tarFile
+Check ($code -eq 0 -and (@(Get-ChildItem $late -File).Count) -eq ($files.Count + 1)) 'files arrive over the connection opened earlier'
+
 Write-Host 'Get-PushRemotePrefix (server-side name check)'
 $base = Join-Path $root 'server'
 $prefix = Get-PushRemotePrefix -Base (ToBash $base)
