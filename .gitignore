@@ -35,3 +35,4 @@ kubeconfig
 .env.jenkins
 .env.local
 .env.*.local
+__pycache__/

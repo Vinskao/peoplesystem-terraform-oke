@@ -6,10 +6,14 @@ Spec (measured 2026-12-10 on existing characters with face landmarks, see docs/C
   eye line -> feet = 21.17 * heightCm + 189 px   (87 characters, corr 0.995, sd 2.6 cm),
   head size (eye line -> chin) follows height exactly: 0.513 * heightCm + 168 px.
   The script resizes the head itself (smooth warp anchored at the chin) until it matches.
+Shoes: --height is barefoot. --shoe-delta-cm is this shoe's effective lift minus the artwork baseline
+(flat shoes with a sole of about 2.5 cm, what most existing characters wear): barefoot/socks -2.5,
+flats/loafers/sandals 0, thick sneakers or boots +1 to +2, 5 cm heels +2.5, 10 cm heels +7.5.
+Limit +-15. The value used is saved to _fit-record/<name>.json and reused when the option is omitted.
 Hair, hoods, hats, weapons and props do not count: both rules use eye and chin landmarks.
 
 Usage:
-  python fit_character.py INPUT.png --name Aela --height 177 [--out DIR] [--force]
+  python fit_character.py INPUT.png --name Aela --height 177 [--shoe-delta-cm 2.5] [--out DIR] [--force]
 
 Exit codes: 0 written, 3 input problem (no face, bad background, head too far off, existing file).
 Only the output folder's first level is uploaded by push-people; previews go to _fit-preview/.
@@ -33,6 +37,7 @@ FEET_Y = 6328
 HEAD_PER_CM, HEAD_OFFSET = 0.513, 168   # eye line -> chin vs heightCm (87 characters)
 PX_PER_CM, PX_OFFSET = 21.17, 189   # eye line -> feet
 HEAD_TOLERANCE_PX = 1      # landmark precision; the script corrects anything larger
+MAX_SHOE_DELTA_CM = 15
 MAX_HEAD_RESIZE = 0.25     # beyond +-25% the source image is too far off: ask for a new image
 BG_PREVIEW = (71, 112, 76, 255)
 MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
@@ -44,10 +49,31 @@ class FitError(Exception):
 
 
 def target_eye_feet(height_cm, shoe_delta_cm=0.0):
+    if not abs(shoe_delta_cm) <= MAX_SHOE_DELTA_CM:   # also rejects nan
+        raise FitError(f"shoe delta {shoe_delta_cm:g} cm is outside +-{MAX_SHOE_DELTA_CM} cm")
     fit_height = height_cm + shoe_delta_cm
     if not math.isfinite(fit_height) or fit_height <= 0:
         raise FitError("height plus shoe delta must be finite and positive")
     return round(PX_PER_CM * fit_height + PX_OFFSET)
+
+
+def _record_path(out, name):
+    return pathlib.Path(out) / "_fit-record" / f"{name}.json"
+
+
+def resolve_shoe_delta(out, name, arg):
+    if arg is not None:
+        return arg, "arg"
+    path = _record_path(out, name)
+    if path.exists():
+        return float(json.loads(path.read_text(encoding="utf-8"))["shoe_delta_cm"]), "record"
+    return 0.0, "default"
+
+
+def save_shoe_delta(out, name, height_cm, shoe_delta_cm):
+    path = _record_path(out, name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"height_cm": height_cm, "shoe_delta_cm": shoe_delta_cm}), encoding="utf-8")
 
 
 def target_head(height_cm):
@@ -220,21 +246,23 @@ def main(argv=None):
     ap.add_argument("input")
     ap.add_argument("--name", required=True, help="character name = output file name (sheet memberMain.name)")
     ap.add_argument("--height", type=float, required=True, help="barefoot heightCm from memberMain")
-    ap.add_argument("--shoe-delta-cm", type=float, default=0.0,
-                    help="shoe lift relative to the existing artwork baseline in cm (default 0)")
+    ap.add_argument("--shoe-delta-cm", type=float,
+                    help="shoe lift minus the 2.5 cm flat-shoe baseline (default: saved record, else 0)")
     ap.add_argument("--out", default=str(pathlib.Path.home() / "Pictures/images/characters"))
     ap.add_argument("--force", action="store_true", help="overwrite an existing <name>.png (old one is backed up)")
     a = ap.parse_args(argv)
     out = pathlib.Path(a.out)
     try:
-        res = fit(Image.open(a.input), a.height, a.shoe_delta_cm)
+        delta, source = resolve_shoe_delta(out, a.name, a.shoe_delta_cm)
+        res = fit(Image.open(a.input), a.height, delta)
     except (FitError, OSError) as e:
         print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
         return 3
     rep = res["report"]
+    rep["shoe_delta_source"] = source
     (out / "_fit-preview").mkdir(parents=True, exist_ok=True)
     prev = out / "_fit-preview" / f"{a.name}.jpg"
-    preview(res["image"], a.height, a.shoe_delta_cm).save(prev, quality=85)
+    preview(res["image"], a.height, delta).save(prev, quality=85)
     rep["preview"] = str(prev)
     target = out / f"{a.name}.png"
     if target.exists():
@@ -246,6 +274,7 @@ def main(argv=None):
         bak.mkdir(exist_ok=True)
         shutil.copy2(target, bak / f"{a.name}.{time.strftime('%Y%m%d-%H%M%S')}.png")
     res["image"].save(target, optimize=True)
+    save_shoe_delta(out, a.name, a.height, delta)
     rep["written"] = str(target)
     print(json.dumps(rep, ensure_ascii=False, indent=1))
     return 0

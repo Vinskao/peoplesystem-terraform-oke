@@ -6,6 +6,8 @@
 給 AI 的完整指令在 `https://tymultiverse.cc/palais/character-fit`（公開但 noindex，因為 AI 無法登入）。
 指令內容在前端 `src/scripts/palais/characterFitPrompt.ts`，數字以本 repo 的 `scripts/fit_character.py` 為準；前端測試會比對兩邊常數。
 
+鞋高基準＝鞋底約 2.5 cm 的平底鞋（多數既有立繪）：赤腳或只穿襪 −2.5，平底鞋／樂福鞋／涼鞋 0，厚底運動鞋或靴子 +1～+2，5 cm 高跟 +2.5，10 cm 高跟 +7.5，上下限 ±15。用過的值存在角色資料夾 `_fit-record/<name>.json`，重跑時不給參數就沿用。
+
 ## 規格（2026-12-10 以臉部特徵點量測現有角色）
 
 | 項目 | 值 | 依據 |

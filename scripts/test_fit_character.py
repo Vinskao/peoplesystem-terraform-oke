@@ -2,6 +2,7 @@
 import importlib.util
 import os
 import pathlib
+import tempfile
 import unittest
 
 import numpy as np
@@ -28,6 +29,21 @@ class TargetMath(unittest.TestCase):
     def test_nonfinite_shoe_delta_is_rejected(self):
         with self.assertRaises(fc.FitError):
             fc.target_eye_feet(160, float("nan"))
+
+    def test_shoe_delta_out_of_range_is_rejected(self):
+        for delta in (-15.1, 15.1, 50):
+            with self.subTest(delta=delta), self.assertRaises(fc.FitError):
+                fc.target_eye_feet(160, delta)
+
+    def test_shoe_delta_record_is_reused(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = pathlib.Path(d)
+            self.assertEqual(fc.resolve_shoe_delta(out, "甲", None), (0.0, "default"))
+            fc.save_shoe_delta(out, "甲", 160, 2.5)
+            self.assertEqual(fc.resolve_shoe_delta(out, "甲", None), (2.5, "record"))
+            self.assertEqual(fc.resolve_shoe_delta(out, "甲", -1.0), (-1.0, "arg"))
+            # records must not sit in the first level: push-people uploads that
+            self.assertEqual(list(out.glob("*.*")), [])
 
     def test_eye_line_from_height(self):
         # spec: eye line -> feet = 21.17 * cm + 189  (87 characters, corr 0.995)
