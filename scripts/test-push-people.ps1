@@ -39,6 +39,14 @@ foreach ($n in @("$cjk.png", "Wavo_$cjk.mp4")) {
   $f = Join-Path $d $n; [System.IO.File]::WriteAllBytes($f, $b); $files += $f
 }
 
+Write-Host 'New-PushThumbnails (local ffmpeg; oke-node has none)'
+$png = Join-Path $srcA "thumb $cjk.png"
+& ffmpeg -nostdin -loglevel error -y -f lavfi -i "color=red:size=640x960" -frames:v 1 $png
+$made = @(New-PushThumbnails -Pngs @($png) -OutDir (Join-Path $root 'thumbs'))
+Check ($made.Count -eq 1 -and [System.IO.Path]::GetFileName($made[0]) -eq "thumb $cjk.webp") 'one webp named after the png'
+Check ((& ffprobe -v error -show_entries stream=width,height -of csv=p=0 $made[0]) -eq '320,480') 'thumbnail is 320 px wide'
+Remove-Item -LiteralPath $png
+
 Write-Host 'New-PushTar + Send-PushTar (through a fake ssh = bash + GNU tar, LC_ALL=C)'
 $tarFile = Join-Path $root 'up.tar'
 New-PushTar -Files $files -OutFile $tarFile | Out-Null

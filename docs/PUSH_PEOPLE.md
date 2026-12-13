@@ -17,12 +17,12 @@ sequenceDiagram
   participant PC as 本機 push-people
   participant B as oke-bastion（要驗證碼）
   participant N as oke-node
-  PC->>PC: ffmpeg faststart、打包成一個 tar
+  PC->>PC: ffmpeg faststart、產 320px WebP 縮圖、打包成一個 tar
   PC->>B: ssh oke-node（一次登入、輸入一次驗證碼）
   B->>N: ProxyJump
   PC-->>N: tar 串流（stdin）
   N->>N: 解到 /tmp/_push、核對檔名、上傳原檔
-  N->>N: 為成功上傳的 PNG 產生 WebP 並寫入 PVC 的 thumbs/
+  N->>N: 把成功上傳的 PNG 對應縮圖寫入 PVC 的 thumbs/
   N->>N: 產 manifest、清 /tmp
   N-->>PC: 結果文字
   PC->>PC: 從 tymultiverse.cc 驗證 pair-videos.json
@@ -190,7 +190,7 @@ push-people
 
 ## 開發方法
 
-1. 在 Windows PowerShell 與 Bash 的遠端上傳迴圈中，確認 PNG 寫入後才轉檔。使用 OKE 節點上的 FFmpeg 與 libwebp，維持原圖比例及透明背景，寬度上限 320 px。這一步沿用既有 SSH 連線與跳板機 TOTP。
+1. 在 Windows PowerShell 與 Bash 的遠端上傳迴圈中，確認 PNG 寫入後才轉檔。縮圖用本機的 FFmpeg 與 libwebp 產生（OKE 節點沒有 ffmpeg），維持原圖比例及透明背景，寬度上限 320 px。這一步沿用既有 SSH 連線與跳板機 TOTP。
 2. 先將 WebP 寫到 PVC 上的暫存檔，再以同目錄 rename 發布到 `/images/people/thumbs/<name>.webp`。失敗會指出檔名並讓遠端步驟回報錯誤。
 3. 先以 `python scripts/test-push-thumbnails.py` 測試兩種上傳腳本的遠端分支。測試用真實 FFmpeg 轉透明 PNG，模擬 kubectl，驗證中文檔名、縮圖尺寸、透明度及略過上傳失敗的 PNG 和 MP4。
-4. 正式使用前在 oke-node 確認 `ffmpeg -encoders` 有 libwebp。PowerShell 開新視窗或執行 `push-people-reload`，Bash 重新載入腳本。首次執行後檢查日誌中的 thumbnail written，並從公開的 `/images/people/thumbs/<name>.webp` 驗證。既有角色重新執行相同流程即可補做。
+4. 本機需要有 libwebp 的 ffmpeg。PowerShell 開新視窗或執行 `push-people-reload`，Bash 重新載入腳本。首次執行後檢查日誌中的 thumbnail written，並從公開的 `/images/people/thumbs/<name>.webp` 驗證。既有角色重新執行相同流程即可補做。

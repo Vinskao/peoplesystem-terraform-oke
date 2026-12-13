@@ -21,6 +21,11 @@ class PushThumbnailsTest(unittest.TestCase):
                 Image.new("RGBA", (640, 960), (1, 2, 3, 0)).save(png)
                 (root / "failed.png").write_bytes(png.read_bytes())
                 (root / "video.mp4").touch()
+                # thumbnails are made on the uploading PC; oke-node has no ffmpeg
+                self.assertNotIn("ffmpeg -", script)
+                for source_png in (png, root / "failed.png"):
+                    with Image.open(source_png) as image:
+                        image.resize((320, 480)).save(source_png.with_suffix(".webp"))
                 (root / "failed.txt").write_text("failed.png\n")
                 shell = r'''
 set -eu

@@ -10,7 +10,7 @@
 # Bump this whenever the script changes. It is printed on every run so that a
 # pasted log immediately shows which version produced it - the profile only
 # re-reads this file when it loads, so a stale session is easy to miss.
-$script:PushPeopleVersion = '2026.12.11-1'
+$script:PushPeopleVersion = '2026.12.13-1'
 
 # Re-reads this file into the current session. Use after the repo copy changes,
 # instead of remembering `. $PROFILE` (which also re-runs everything else).
@@ -113,6 +113,24 @@ cd "$BASE" && rmdir "$BASE/_push"
 echo "received $got files over one connection"
 '@
   return $tpl.Replace('@@BASE@@', $Base)
+}
+
+# 320 px WebP thumbnails, made here because oke-node has no ffmpeg. Reused while newer than the png.
+function New-PushThumbnails {
+  param([string[]]$Pngs, [string]$OutDir)
+  if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+    Write-Host "[!] ffmpeg not found: uploading without thumbnails (winget install Gyan.FFmpeg)" -ForegroundColor Yellow
+    return
+  }
+  if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir | Out-Null }
+  foreach ($png in $Pngs) {
+    $out = Join-Path $OutDir ([System.IO.Path]::GetFileNameWithoutExtension($png) + '.webp')
+    if (-not ((Test-Path -LiteralPath $out) -and ((Get-Item -LiteralPath $out).LastWriteTime -gt (Get-Item -LiteralPath $png).LastWriteTime))) {
+      & ffmpeg -nostdin -loglevel error -y -i $png -vf "scale='min(320,iw)':-2" -frames:v 1 -c:v libwebp -quality 80 $out
+      if ($LASTEXITCODE -ne 0) { Write-Host "[!] thumbnail failed: $png" -ForegroundColor Yellow; continue }
+    }
+    $out
+  }
 }
 
 function push-people {
@@ -241,6 +259,11 @@ function push-people {
     }
   }
 
+  if ($pngs.Count -gt 0) {
+    Write-Host "      making thumbnails for $($pngs.Count) png ..." -ForegroundColor Cyan
+    $uploads += @(New-PushThumbnails -Pngs @($pngs | ForEach-Object { $_.FullName }) -OutDir (Join-Path $work 'thumbs'))
+  }
+
   if ($Legacy) {
     # 1) single scp call = single SSH handshake (per-file scp would re-handshake every time)
     Write-Host "[1/3] Uploading $($uploads.Count) files to oke-node:/tmp/ (legacy: expect two verification codes) ..." -ForegroundColor Cyan
@@ -297,21 +320,20 @@ for f in /tmp/*.png /tmp/*.mp4; do
   done
   if [ "$ok" = 1 ]; then n=$((n+1)); else echo "$name" >> /tmp/_failed.txt; fi
   # BEGIN thumbnail publish
+  # The webp was made on the uploading PC (oke-node has no ffmpeg) and arrived next to the png.
   if [ "$ok" = 1 ] && [[ "$name" == *.png ]]; then
-    if (tmp=$(mktemp) || exit 1
-        trap 'rm -f -- "$tmp"' EXIT
-        ffmpeg -nostdin -loglevel error -y -i "$f" -vf "scale='min(320,iw)':-2" \
-          -frames:v 1 -c:v libwebp -quality 80 -f webp "$tmp" &&
-        kubectl exec -i "$POD" -- sh -c '
+    thumb=${f%.png}.webp
+    if [ -s "$thumb" ] && kubectl exec -i "$POD" -- sh -c '
           dir=/images/people/thumbs
           mkdir -p "$dir" || exit 1
           tmp=$(mktemp "$dir/.upload.XXXXXX") || exit 1
           trap '\''rm -f -- "$tmp"'\'' EXIT
           cat > "$tmp" && [ -s "$tmp" ] && chmod 644 "$tmp" && mv -f -- "$tmp" "$dir/$1"
-        ' sh "${name%.png}.webp" < "$tmp"); then
+        ' sh "${name%.png}.webp" < "$thumb"; then
       echo "thumbnail written: ${name%.png}.webp"
+      rm -f -- "$thumb"
     else
-      echo "WARN: thumbnail failed for $name (check ffmpeg with libwebp on oke-node and PVC permissions)" >&2
+      echo "WARN: thumbnail not published for $name (missing webp or PVC permissions)" >&2
       thumb_failed=1
     fi
   fi

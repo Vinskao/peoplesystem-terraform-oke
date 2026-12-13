@@ -7,7 +7,7 @@
 # 每次改動就更新版本號。它會在每次執行時印出來，
 # 貼 log 給人看時一眼就知道跑的是哪一版 —— profile 只在載入時讀這個檔，
 # session 停在舊版是很容易忽略的陷阱。
-PUSH_PEOPLE_VERSION='2026.12.11-1'
+PUSH_PEOPLE_VERSION='2026.12.13-1'
 
 push-people() {
   echo "push-people v$PUSH_PEOPLE_VERSION"
@@ -110,6 +110,24 @@ push-people() {
       fi
     fi
 
+    # 縮圖在本機產生（oke-node 沒有 ffmpeg），跟原圖一起上傳；比原圖新就沿用。
+    if (( ${#pngs[@]} > 0 )); then
+      if command -v ffmpeg >/dev/null 2>&1; then
+        mkdir -p "$work/thumbs"
+        local p t
+        for p in "${pngs[@]}"; do
+          t="$work/thumbs/${p%.png}.webp"
+          if ! [ "$t" -nt "$p" ]; then
+            ffmpeg -nostdin -loglevel error -y -i "$p" -vf "scale='min(320,iw)':-2" -frames:v 1 -c:v libwebp -quality 80 "$t" </dev/null \
+              || { echo "  ! 縮圖失敗: $p"; continue; }
+          fi
+          uploads+=( "$t" )
+        done
+      else
+        echo "  ! 找不到 ffmpeg，這次不傳縮圖"
+      fi
+    fi
+
     echo "[1/3] 上傳 ${#uploads[@]} 個檔案到 oke-node:/tmp/ ..."
     scp "${uploads[@]}" oke-node:/tmp/ || { echo "scp 失敗"; exit 1; }
 
@@ -139,21 +157,20 @@ for f in /tmp/*.png /tmp/*.mp4; do
   done
   if [ "$ok" = 1 ]; then n=$((n+1)); else echo "$name" >> /tmp/_failed.txt; fi
   # BEGIN thumbnail publish
+  # The webp was made on the uploading PC (oke-node has no ffmpeg) and arrived next to the png.
   if [ "$ok" = 1 ] && [[ "$name" == *.png ]]; then
-    if (tmp=$(mktemp) || exit 1
-        trap 'rm -f -- "$tmp"' EXIT
-        ffmpeg -nostdin -loglevel error -y -i "$f" -vf "scale='min(320,iw)':-2" \
-          -frames:v 1 -c:v libwebp -quality 80 -f webp "$tmp" &&
-        kubectl exec -i "$POD" -- sh -c '
+    thumb=${f%.png}.webp
+    if [ -s "$thumb" ] && kubectl exec -i "$POD" -- sh -c '
           dir=/images/people/thumbs
           mkdir -p "$dir" || exit 1
           tmp=$(mktemp "$dir/.upload.XXXXXX") || exit 1
           trap '\''rm -f -- "$tmp"'\'' EXIT
           cat > "$tmp" && [ -s "$tmp" ] && chmod 644 "$tmp" && mv -f -- "$tmp" "$dir/$1"
-        ' sh "${name%.png}.webp" < "$tmp"); then
+        ' sh "${name%.png}.webp" < "$thumb"; then
       echo "thumbnail written: ${name%.png}.webp"
+      rm -f -- "$thumb"
     else
-      echo "WARN: thumbnail failed for $name (check ffmpeg with libwebp on oke-node and PVC permissions)" >&2
+      echo "WARN: thumbnail not published for $name (missing webp or PVC permissions)" >&2
       thumb_failed=1
     fi
   fi
