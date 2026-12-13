@@ -16,6 +16,19 @@ CHAR_DIR = pathlib.Path(os.environ.get("CHARACTERS_DIR", pathlib.Path.home() / "
 
 
 class TargetMath(unittest.TestCase):
+    def test_shoe_delta_adjusts_eye_line_without_changing_head_target(self):
+        for delta in (-1.5, 0, 2):
+            with self.subTest(delta=delta):
+                target = round(21.17 * (160 + delta) + 189)
+                plan = fc.plan(125, 100, 100 + target / 2, 160, shoe_delta_cm=delta)
+                self.assertEqual(plan["target_eye_feet_px"], target)
+                self.assertEqual(plan["target_head_px"], 250)
+                self.assertEqual(fc.target_eye_y(160, delta), fc.FEET_Y - target)
+
+    def test_nonfinite_shoe_delta_is_rejected(self):
+        with self.assertRaises(fc.FitError):
+            fc.target_eye_feet(160, float("nan"))
+
     def test_eye_line_from_height(self):
         # spec: eye line -> feet = 21.17 * cm + 189  (87 characters, corr 0.995)
         self.assertEqual(fc.target_eye_feet(177), round(21.17 * 177 + 189))

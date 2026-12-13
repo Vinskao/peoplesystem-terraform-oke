@@ -17,6 +17,7 @@ Needs: pip install pillow numpy opencv-python mediapipe  (model downloads to ~/.
 """
 import argparse
 import json
+import math
 import pathlib
 import shutil
 import sys
@@ -42,24 +43,27 @@ class FitError(Exception):
     pass
 
 
-def target_eye_feet(height_cm):
-    return round(PX_PER_CM * height_cm + PX_OFFSET)
+def target_eye_feet(height_cm, shoe_delta_cm=0.0):
+    fit_height = height_cm + shoe_delta_cm
+    if not math.isfinite(fit_height) or fit_height <= 0:
+        raise FitError("height plus shoe delta must be finite and positive")
+    return round(PX_PER_CM * fit_height + PX_OFFSET)
 
 
 def target_head(height_cm):
     return round(HEAD_PER_CM * height_cm + HEAD_OFFSET)
 
 
-def target_eye_y(height_cm):
-    y = FEET_Y - target_eye_feet(height_cm)
+def target_eye_y(height_cm, shoe_delta_cm=0.0):
+    y = FEET_Y - target_eye_feet(height_cm, shoe_delta_cm)
     if y - 1.6 * target_head(height_cm) < 0:
         raise FitError(f"{height_cm} cm does not fit the canvas")
     return y
 
 
-def plan(eye_chin, eye_y, feet, height_cm):
-    """Scale so eye line -> feet matches the sheet height; then check the head matches that height."""
-    target = target_eye_feet(height_cm)
+def plan(eye_chin, eye_y, feet, height_cm, shoe_delta_cm=0.0):
+    """Apply the shoe correction to eye-to-ground distance only."""
+    target = target_eye_feet(height_cm, shoe_delta_cm)
     scale = target / (feet - eye_y)
     head = eye_chin * scale
     want = target_head(height_cm)
@@ -161,10 +165,11 @@ def resize_head(img, m, factor):
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGBA")
 
 
-def fit(img, height_cm):
+def fit(img, height_cm, shoe_delta_cm=0.0):
+    eye_target = target_eye_y(height_cm, shoe_delta_cm)
     img = ensure_transparent(img)
     m = measure(img)
-    p = plan(m["eye_chin"], m["eye_y"], m["feet"], height_cm)
+    p = plan(m["eye_chin"], m["eye_y"], m["feet"], height_cm, shoe_delta_cm)
     first_head = p["head_px"]
     head_resized = 1.0
     for _ in range(6):
@@ -178,7 +183,7 @@ def fit(img, height_cm):
         img = resize_head(img, m, f)
         head_resized *= f
         m = measure(img)
-        p = plan(m["eye_chin"], m["eye_y"], m["feet"], height_cm)
+        p = plan(m["eye_chin"], m["eye_y"], m["feet"], height_cm, shoe_delta_cm)
     if not p["ok"]:
         raise FitError(f"could not bring the head to {p['target_head_px']} px (now {p['head_px']} px)")
     s = p["scale"]
@@ -194,16 +199,17 @@ def fit(img, height_cm):
     warnings = []
     if A[:, 0].any() or A[:, -1].any():
         warnings.append("figure or prop touches the left/right edge and is cropped")
-    report = dict(p, height_cm=height_cm, head_px_before=first_head, head_resized=round(head_resized, 3),
-                  eye_y=eye_y, target_eye_y=target_eye_y(height_cm), feet_y=FEET_Y, warnings=warnings)
+    report = dict(p, height_cm=height_cm, shoe_delta_cm=shoe_delta_cm,
+                  head_px_before=first_head, head_resized=round(head_resized, 3),
+                  eye_y=eye_y, target_eye_y=eye_target, feet_y=FEET_Y, warnings=warnings)
     return {"image": canvas, "report": report}
 
 
-def preview(img, height_cm):
+def preview(img, height_cm, shoe_delta_cm=0.0):
     bg = Image.new("RGBA", img.size, BG_PREVIEW)
     bg.alpha_composite(img)
     d = ImageDraw.Draw(bg)
-    eye = target_eye_y(height_cm)
+    eye = target_eye_y(height_cm, shoe_delta_cm)
     for yy, c in [(eye, "yellow"), (eye + target_head(height_cm), "red"), (FEET_Y, "cyan")]:
         d.line([(0, yy), (CANVAS_W, yy)], fill=c, width=12)
     return bg.convert("RGB").resize((CANVAS_W // 4, CANVAS_H // 4), Image.LANCZOS)
@@ -213,20 +219,22 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("input")
     ap.add_argument("--name", required=True, help="character name = output file name (sheet memberMain.name)")
-    ap.add_argument("--height", type=float, required=True, help="heightCm from sheet memberMain")
+    ap.add_argument("--height", type=float, required=True, help="barefoot heightCm from memberMain")
+    ap.add_argument("--shoe-delta-cm", type=float, default=0.0,
+                    help="shoe lift relative to the existing artwork baseline in cm (default 0)")
     ap.add_argument("--out", default=str(pathlib.Path.home() / "Pictures/images/characters"))
     ap.add_argument("--force", action="store_true", help="overwrite an existing <name>.png (old one is backed up)")
     a = ap.parse_args(argv)
     out = pathlib.Path(a.out)
     try:
-        res = fit(Image.open(a.input), a.height)
+        res = fit(Image.open(a.input), a.height, a.shoe_delta_cm)
     except (FitError, OSError) as e:
         print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
         return 3
     rep = res["report"]
     (out / "_fit-preview").mkdir(parents=True, exist_ok=True)
     prev = out / "_fit-preview" / f"{a.name}.jpg"
-    preview(res["image"], a.height).save(prev, quality=85)
+    preview(res["image"], a.height, a.shoe_delta_cm).save(prev, quality=85)
     rep["preview"] = str(prev)
     target = out / f"{a.name}.png"
     if target.exists():
