@@ -54,6 +54,18 @@ flowchart TD
 不用 onEdit／onChange：AI 透過 Sheets API 寫入的列不會觸發這兩種觸發器。
 安裝：把檔案貼進專案，於編輯器執行一次 `installPeopleAutoSync()` 並授權；移除用 `uninstallPeopleAutoSync()`。
 
+武器同樣方式：`apps-script/WeaponAutoSync.gs` 比對 `weaponMain`，有變才呼叫 `syncWeapons()`（定義在線上專案的 `Weapon.gs`）。
+安裝執行 `installWeaponAutoSync()`，移除用 `uninstallWeaponAutoSync()`。
+HTTP 202（已收下、處理中）視為成功；後端之後才失敗的話要手動重跑。
+測試：`node --test apps-script/WeaponAutoSync.test.cjs`。
+
+```mermaid
+flowchart LR
+  S[weaponMain 分頁] --> T[autoSyncWeapons<br/>每 10 分鐘比對雜湊]
+  T -- 有變 --> W[syncWeapons] --> DB[(weapon DB)]
+  T -- 沒變 --> N[不送出]
+```
+
 ## 開發方法
 
 - **逐雙鞋補正（2026-12-13）**：87 張立繪的回歸已混入既有鞋高。用 `--shoe-delta-cm` 輸入這雙鞋相對該基準的有效增高差，支持正負值。相近或沒有可靠依據時用 0，並回報估值依據；既有呼叫省略參數時沿用原基準。赤腳身高繼續決定眼睛到下巴，鞋底保持在固定地面線。先測正、負、零與無效差值，再由 CLI 產出預覽檢核，沿用使用者核准後的上傳流程與既有憑證。
