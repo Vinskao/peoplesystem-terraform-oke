@@ -59,6 +59,9 @@ flowchart TD
 HTTP 202（已收下、處理中）視為成功；後端之後才失敗的話要手動重跑。
 測試：`node --test apps-script/WeaponAutoSync.test.cjs`。
 
+線上狀態（2026-12-14）：`autoSyncPeople`、`autoSyncWeapons` 兩個時間觸發器已安裝。
+另有在介面上手動建立、不在程式裡的 `syncPeople`／`syncWeapons`「On edit」觸發器：手改試算表時立即觸發，API 寫入不會。
+
 ```mermaid
 flowchart LR
   S[weaponMain 分頁] --> T[autoSyncWeapons<br/>每 10 分鐘比對雜湊]
