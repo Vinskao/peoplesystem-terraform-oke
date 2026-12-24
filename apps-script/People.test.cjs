@@ -43,3 +43,11 @@ test('sync omits blank trait and rejects other values before posting', () => {
   assert.throws(invalid.run, /Invalid trait/);
   assert.deepEqual(invalid.bodies, []);
 });
+
+test('confidential column pp never leaves the sheet, and a new column is not sent by itself', () => {
+  const run = sync([['name', 'email', 'pp', 'somethingNew'], ['Alpha', 'alpha@example.test', 'invented secret', 'x']]);
+  run.run();
+  assert.equal(JSON.stringify(run.bodies).includes('invented secret'), false);
+  assert.equal(Object.hasOwn(run.bodies[0][0], 'pp'), false);
+  assert.equal(Object.hasOwn(run.bodies[0][0], 'somethingNew'), false);
+});
