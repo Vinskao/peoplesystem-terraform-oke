@@ -4,7 +4,7 @@
 
 > 新角色圖要先符合規格：見 [CHARACTER_IMAGE_SPEC.md](CHARACTER_IMAGE_SPEC.md)（`scripts/fit_character.py`，AI 指令在 `/palais/character-fit`）。
 
-**供圖架構**：圖片由 `default/image-server`（nginx）pod 提供，掛 PVC `image-pvc` 到 `/images/people`，pod 跑在 node `10.0.159.167`。前端從 `https://tymultiverse.cc/images/people/<name>.png` 取圖。
+**供圖架構**：圖片由 `default/image-server`（nginx）pod 提供，掛 PVC `image-pvc` 到 `/images/people`，pod 跑在有 label `shared-pvc-2=true` 的 node（換節點後 IP 會變，用 `kubectl get node -l shared-pvc-2=true` 查）。前端從 `https://tymultiverse.cc/images/people/<name>.png` 取圖。
 
 **`push-people` 做的事（2026-12-10 起：只連一次線、只要一次驗證碼）**：
 0. **faststart 預處理**：所有 mp4 先用 `ffmpeg -c copy -movflags +faststart` 重新封裝到 `.faststart/`（不重新編碼），上傳的是處理後的版本

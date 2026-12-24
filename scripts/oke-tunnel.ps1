@@ -1,6 +1,6 @@
 # oke-tunnel: ONE bastion login (one phone verification code) that keeps 127.0.0.1:2222 -> oke-node:22 open.
 # Afterwards `ssh oke-node-tunnel "<command>"` needs only the key - no code - until this window is closed.
-# Hosts oke-tunnel / oke-node-tunnel live in ~/.ssh/config (docs/OKE_TUNNEL.md). Keep this file ASCII-only.
+# Hosts oke-tunnel / oke-node-tunnel live in ~/.ssh/config (template: private skill bastion-ssh-totp). Keep this file ASCII-only.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\oke-tunnel.ps1          # open (or reuse) the tunnel
 #   powershell -ExecutionPolicy Bypass -File scripts\oke-tunnel.ps1 -Check   # exit 0 if usable, 1 if not
