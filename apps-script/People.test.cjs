@@ -51,3 +51,10 @@ test('confidential column pp never leaves the sheet, and a new column is not sen
   assert.equal(Object.hasOwn(run.bodies[0][0], 'pp'), false);
   assert.equal(Object.hasOwn(run.bodies[0][0], 'somethingNew'), false);
 });
+
+test('every script talks to the current site, not the retired domain', () => {
+  for (const file of fs.readdirSync(__dirname).filter(name => name.endsWith('.gs'))) {
+    const hosts = [...fs.readFileSync(require('node:path').join(__dirname, file), 'utf8').matchAll(/https:\/\/([^/"]+)/g)].map(m => m[1]);
+    assert.deepEqual(hosts.filter(host => host.includes('tatdvsonorth')), [], file);
+  }
+});

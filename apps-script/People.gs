@@ -1,5 +1,5 @@
 const PEOPLE_SHEET_NAME = "memberMain";
-const PEOPLE_POST_URL = "https://peoplesystem.tatdvsonorth.com/tymg/people/insert-multiple";
+const PEOPLE_POST_URL = "https://tymultiverse.cc/tymg/people/insert-multiple";
 
 function syncPeople() {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PEOPLE_SHEET_NAME);
@@ -104,7 +104,7 @@ function peopleSyncAccessToken_() {
     const clientId = props.getProperty("PEOPLE_SYNC_CLIENT_ID");
     const secret = props.getProperty("PEOPLE_SYNC_CLIENT_SECRET");
     if (!clientId || !secret) throw new Error("Missing sync credentials in Script Properties.");
-    const res = UrlFetchApp.fetch("https://peoplesystem.tatdvsonorth.com/sso/realms/PeopleSystem/protocol/openid-connect/token", {
+    const res = UrlFetchApp.fetch("https://tymultiverse.cc/sso/realms/PeopleSystem/protocol/openid-connect/token", {
       method: "post", payload: { grant_type: "client_credentials", client_id: clientId, client_secret: secret },
       muteHttpExceptions: true
     });
