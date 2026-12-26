@@ -77,7 +77,7 @@ spec:
             securityContext: *restricted
             env:
             - {name: TRIVY_CACHE_DIR, value: /tmp/trivy}
-            - {name: DOCKER_CONFIG, value: /registry}
+            - {name: DOCKER_CONFIG, value: /tmp/docker}
             - name: TELEGRAM_BOT_TOKEN
               valueFrom:
                 secretKeyRef: {name: telegram-notify, key: TELEGRAM_BOT_TOKEN}
@@ -102,7 +102,13 @@ spec:
             emptyDir:
               sizeLimit: 7Gi
           - name: registry
-            secret:
-              secretName: dockerhub-credentials
-              items:
-              - {key: .dockerconfigjson, path: config.json}
+            projected:
+              sources:
+              - secret:
+                  name: dockerhub-credentials
+                  items:
+                  - {key: .dockerconfigjson, path: dockerhub.json}
+              - secret:
+                  name: ghcr-credentials
+                  items:
+                  - {key: .dockerconfigjson, path: ghcr.json}

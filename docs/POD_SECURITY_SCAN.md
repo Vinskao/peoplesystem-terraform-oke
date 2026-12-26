@@ -12,7 +12,7 @@ flowchart LR
 
 ## 開發方法
 
-1. 使用只允許跨 namespace 列出 Pods 的專用 ServiceAccount。Job 讀取 `telegram-notify` 與 `dockerhub-credentials` 兩個既有 Secret，避免授予讀取其他 Secrets 的 API 權限。
+1. 使用只允許跨 namespace 列出 Pods 的專用 ServiceAccount。Job 讀取 `telegram-notify` 、`dockerhub-credentials` 與 `ghcr-credentials` 三個既有 Secret，避免授予讀取其他 Secrets 的 API 權限。Trivy 只讀一份登入設定，所以掃描前先把兩個倉庫的設定合成一份放在暫存區。
 2. 先測映像身分、init 與 ephemeral 容器、未啟動容器和 CVE 去重，再實作掃描。以 `python -m unittest discover -s pod-security-scan` 執行。
 3. 現有 OKE 工作節點均為 Linux ARM64。Job 固定使用這個平台，增加其他 CPU 架構前應按 Pod 所在節點選取掃描平台。
 4. 使用 `kubectl apply --dry-run=server -k pod-security-scan` 驗證，再以 `kubectl apply -k pod-security-scan` 部署。手動驗收以 `kubectl -n default create job --from=cronjob/pod-security-scan pod-security-scan-smoke` 觸發，查看 Job 日誌最後一行的通知與覆蓋狀態。

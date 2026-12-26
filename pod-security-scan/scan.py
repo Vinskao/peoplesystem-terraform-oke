@@ -59,6 +59,16 @@ def list_pods():
         return json.load(response)["items"]
 
 
+def write_registry_config(source, target):
+    """Trivy reads one sign-in file; our images live in two registries."""
+    auths = {}
+    for path in sorted(pathlib.Path(source).glob("*.json")):
+        auths.update(json.loads(path.read_text()).get("auths", {}))
+    target = pathlib.Path(target)
+    target.mkdir(parents=True, exist_ok=True)
+    (target / "config.json").write_text(json.dumps({"auths": auths}))
+
+
 def scan_image(image, timeout):
     result = subprocess.run(
         ["/tools/trivy", "image", "--image-src", "remote", "--platform", "linux/arm64",
@@ -90,6 +100,10 @@ def main():
     gaps = []
     urgent = []
     pods = []
+    try:
+        write_registry_config("/registry", os.environ["DOCKER_CONFIG"])
+    except (OSError, ValueError, KeyError):
+        gaps.append("無法讀取映像倉庫的登入設定")
     try:
         pods = list_pods()
     except (OSError, ValueError, KeyError):
